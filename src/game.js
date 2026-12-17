@@ -1,0 +1,1363 @@
+// Игровая сцена: широкая дорога (псевдо-3D), пять краёв, деревни, бой, лут, тайны.
+import Phaser from 'phaser';
+import { VIEW_H, GROUND_TOP, LANE_TOP, LANE_BOT, SEG, VILLAGE_W, BIOMES, MONSTERS, VILLAGE_NPCS, WORLD_LEN, ELDER, RUMORS, SECRETS, ENDING, villageX, biomeOf, inVillage, bossX, depthScale, AREAS, areaAt, diffName, LINKS, EXIT, BOSS_AT, wallX, roadLevel } from './world.js';
+import { CLASSES } from './classes.js';
+import { RARITY, makeItem, UNIQUES, rollRarity, EPOCH_BY_ID } from './items.js';
+import { buildTextures } from './tex.js';
+import { Rig, Puppet } from './rig.js';
+import { castSkill } from './skills.js';
+import { sfx, castSound, setMusic } from './audio.js';
+import { NET, sendState } from './net.js';
+import { H, bus, stats, skillStats, skillDefOf, xpNeed, addToBag, save, rnd, rint, pick, refreshShop, cls, equipped } from './state.js';
+
+export const G = { paused: false, scene: null };
+const ell = (a, x, y) => Math.hypot(a.x - x, (a.y - y) * 2.2);
+const clampY = (y) => Phaser.Math.Clamp(y, LANE_TOP, LANE_BOT);
+const ART = () => window.ASH_ART || {};
+
+export class GameScene extends Phaser.Scene {
+  constructor() { super('game'); }
+
+  preload() {
+    // арт из Qwen (если собран) подменяет процедурные текстуры по ключу
+    const art = ART();
+    Object.keys(art).forEach((k) => { if (!k.startsWith('it_') && !k.startsWith('ico_')) this.load.image(k, art[k]); });
+  }
+
+  create() {
+    G.scene = this;
+    buildTextures(this);
+    const W = this.scale.width;
+    this.laneTop = LANE_TOP; this.laneBot = LANE_BOT;
+
+    // ---- задники всех краёв (видим только текущий); боковые пути строятся по запросу ----
+    this.sets = {};
+    BIOMES.forEach((B, i) => { this.sets[String(i)] = this.buildSet(i, 'main'); });
+    this.vignette = this.add.image(0, 0, 'vignette').setOrigin(0).setScrollFactor(0).setDepth(4990).setDisplaySize(W, VIEW_H).setVisible(false);
+    this.sun = this.add.image(W * 0.72, 300, 'sun').setScrollFactor(0).setDepth(-99.5).setScale(1.4).setAlpha(0.7);
+    // сохранение внутри бокового пути — возвращаемся ко входу на дороге
+    const A0 = areaAt(H.s.x); if (A0) { H.s.x = A0.entry + 80; H.s.y = LANE_TOP + 60; }
+    this.cur = -1; this.curKey = null; this.area = null; this.showBiome(biomeOf(H.s.x), true);
+
+    // ---- деревни ----
+    this.npcs = []; this.lights = [];
+    BIOMES.forEach((B, vi) => this.buildVillage(vi));
+    this.buildBiomeDecor();
+    this.portals = []; this.buildPortals();
+    this.time.delayedCall(50, () => this.placeBackPortal());
+
+    // ---- герой ----
+    const s = H.s;
+    this.hy = clampY(s.y || 600);
+    this.makeHero(s.x, this.hy);
+    this.jumpY = 0; this.jumpV = 0;
+    this.cds = {}; this.castLock = 0; this.buff = null; this.shieldFx = null; this.guard = null;
+    this.potionCd = { hp: 0, mana: 0 };
+    this.moveTarget = null; this.pendingNpc = null; this.invuln = 0;
+    this.enemies = []; this.projectiles = []; this.zones = []; this.loot = []; this.minions = []; this.corpses = []; this.caches = [];
+    this.resetSpawns();
+    this.ambush = 10; this.saveT = 0; this.hudT = 0;
+    this.refreshCaches();
+
+    const cam = this.cameras.main;
+    this.setBounds(null);
+    cam.startFollow(this.hero.root, true, 0.12, 0);
+    cam.setFollowOffset(-60, 0);
+    cam.scrollY = 0;
+
+    // ---- ввод ----
+    this.keys = this.input.keyboard.addKeys('LEFT,RIGHT,UP,DOWN,A,D,W,S,E,ENTER,SPACE,T');
+    this.input.on('pointerdown', (p) => {
+      if (G.paused) return;
+      const wx = p.worldX, wy = p.worldY;
+      const npc = this.npcs.find((n) => Math.abs(n.x - wx) < 80 && wy < LANE_TOP + 30 && wy > LANE_TOP - 300)
+        || this.caches.find((c) => Math.abs(c.x - wx) < 70 && Math.abs(c.y - 40 - wy) < 90)
+        || this.portals.find((p) => Math.abs(p.x - wx) < 110 && wy > p.ay - 240 && wy < p.ay + 60);
+      if (npc) {
+        this.pendingNpc = npc;
+        const ty = npc.ay ?? (npc.y ? npc.y : LANE_TOP);
+        this.moveTarget = { x: npc.x - (npc.ay ? 0 : 60 * Math.sign(npc.x - this.hero.x || 1)), y: ty };
+        if (this.isNear(npc)) { this.moveTarget = null; this.interact(npc); }
+        return;
+      }
+      this.pendingNpc = null;
+      this.moveTarget = { x: wx, y: clampY(wy) };
+    });
+    this.scale.on('resize', (sz) => this.onResize(sz.width));
+    bus.on('gear', () => this.applyGear());
+    const vi = biomeOf(s.x);
+    if (s.shopAt !== vi) refreshShop(vi);
+    bus.emit('ready');
+  }
+
+  makeHero(x, y) {
+    this.hero = new Rig(this, x, y, H.s.cls, 1.12);
+    this.applyGear();
+  }
+
+  onResize(W) {
+    Object.values(this.sets).forEach((set) => set.layers.forEach((l) => (l.s.width = W)));
+    this.sun.x = W * 0.72;
+    this.vignette.setDisplaySize(W, VIEW_H);
+  }
+
+  // Набор слоёв задника. kind: main — дорога края; up — гребень; down — ущелье; cave — пещера
+  buildSet(i, kind) {
+    const W = this.scale.width, layers = [];
+    const add = (key, y, h, f, oy = 1, d = 0, tint) => { const s = this.add.tileSprite(0, y, W, h, key).setOrigin(0, oy).setScrollFactor(0).setDepth(-100 + d); if (tint) s.setTint(tint); layers.push({ s, f }); return s; };
+    const bg = (dy = 0, tint) => {
+      if (this.textures.exists(`bg_${i}`)) {
+        const src = this.textures.get(`bg_${i}`).getSourceImage();
+        const h = GROUND_TOP + 60, sc = h / src.height;
+        const s = add(`bg_${i}`, dy, h, 0.12, 0, 0, tint); s.tileScaleX = s.tileScaleY = sc;
+        if (dy > 0) add(`sky_${i}`, 0, dy + 4, 0, 0, -0.5, tint).tileScaleY = (dy + 4) / 512;
+      } else {
+        const sky = add(`sky_${i}`, 0, VIEW_H, 0, 0, 0, tint); sky.tileScaleY = VIEW_H / 512;
+        add(`far_${i}`, 520 + dy, 360, 0.08, 1, 2, tint); add(`mid_${i}`, 530 + dy, 360, 0.22, 1, 4, tint);
+      }
+    };
+    const near = (tint) => {
+      if (this.textures.exists(`near_${i}`)) {
+        const src = this.textures.get(`near_${i}`).getSourceImage();
+        const h = 430, s = add(`near_${i}`, GROUND_TOP + 95, h, 0.55, 1, 6, tint); s.tileScaleX = s.tileScaleY = h / src.height;
+      } else add(`near_${i}`, GROUND_TOP + 90, 520, 0.55, 1, 6, tint);
+    };
+    const ground = (tint) => { const gr = add(`ground_${i}`, GROUND_TOP - 6, VIEW_H - GROUND_TOP + 6, 1, 0, 8, tint); gr.tileScaleY = (VIEW_H - GROUND_TOP + 6) / 256; };
+    let dark = false;
+    if (kind === 'side') { bg(0, 0xe8e0d8); add(`nearg_${i}`, GROUND_TOP + 24, 160, 0.55, 1, 5, 0xd8d0c8); near(0xd8d4cc); add(`lip_${i}`, GROUND_TOP + 6, 90, 0.55, 1, 7); ground(0xd8d0c4); }
+    if (kind === 'main') { bg(); add(`nearg_${i}`, GROUND_TOP + 24, 160, 0.55, 1, 5); near(); add(`lip_${i}`, GROUND_TOP + 6, 90, 0.55, 1, 7); ground(); }
+    if (kind === 'up') {
+      bg(90, 0xf4f0ff); const m = add('mist', GROUND_TOP - 40, 140, 0.3, 1, 3); m.setAlpha(0.7);
+      add(`nearg_${i}`, GROUND_TOP + 24, 200, 0.55, 1, 5, 0xe8e8f0); add(`lip_${i}`, GROUND_TOP + 6, 90, 0.55, 1, 7); ground(0xe8e4dc);
+    }
+    if (kind === 'down') {
+      bg(0, 0x8088a0); add(`nearg_${i}`, GROUND_TOP + 24, 200, 0.55, 1, 5, 0x9098a8); near(0x9aa0b0); add(`lip_${i}`, GROUND_TOP + 6, 90, 0.55, 1, 7, 0xa0a0a8);
+      add(`ravine_${i}`, 0, 380, 0.7, 0, 7.5); ground(0xb4b0aa);
+    }
+    if (kind === 'cave') {
+      add(`cave_${i}`, 0, VIEW_H, 0.25, 0, 0); ground(0x8a8a96); dark = true;
+      add('cave_top', 0, 150, 1.15, 0, 7.6);
+    }
+    const fr = this.add.tileSprite(0, VIEW_H, W, 90, kind === 'cave' ? 'front_4' : `front_${i}`).setOrigin(0, 1).setScrollFactor(0).setDepth(5000).setAlpha(0.9);
+    if (kind === 'cave') fr.setTint(0x403838);
+    layers.push({ s: fr, f: 1.3 });
+    layers.forEach((l) => l.s.setVisible(false));
+    return { layers, dark };
+  }
+  setKeyAt(x) { const A = areaAt(x); return A ? `${A.bi}_${A.kind}` : String(biomeOf(x)); }
+  showSet(key, instant) {
+    if (key === this.curKey) return;
+    const prev = this.sets[this.curKey];
+    this.curKey = key;
+    if (!this.sets[key]) { const [bi, kind] = key.split('_'); this.sets[key] = this.buildSet(+bi, kind); }
+    const next = this.sets[key];
+    this.sun.setVisible(!next.dark); this.vignette.setVisible(next.dark);
+    next.layers.forEach((l) => l.s.setVisible(true).setAlpha(instant ? 1 : 0));
+    if (instant || !prev) { Object.entries(this.sets).forEach(([k, set]) => k !== key && set.layers.forEach((l) => l.s.setVisible(false))); return; }
+    this.tweens.add({ targets: next.layers.map((l) => l.s), alpha: 1, duration: 900 });
+    this.tweens.add({ targets: prev.layers.map((l) => l.s), alpha: 0, duration: 900, onComplete: () => prev.layers.forEach((l) => l.s.setVisible(false)) });
+  }
+  showBiome(i, instant) {
+    const key = this.setKeyAt(this.hero ? this.hero.x : H.s.x);
+    const changed = i !== this.cur;
+    this.cur = i;
+    this.showSet(key, instant);
+    if (changed && !instant) { const B = BIOMES[i]; bus.emit('toast', inVillage(this.hero.x) ? B.village : B.name); }
+  }
+
+  buildVillage(vi) {
+    const x0 = villageX(vi), by = LANE_TOP - 18;
+    // свой облик у каждой деревни: арт b_<дом>_<край>, иначе процедурный дом в стиле края
+    const put = (kind, x, y, sc = 1) => {
+      const key = this.textures.exists(`b_${kind}_${vi}`) ? `b_${kind}_${vi}` : `b_${kind}`;
+      const o = this.add.image(x, y, key).setOrigin(0.5, 1).setDepth(y - 200);
+      const src = o.texture.getSourceImage();
+      o.setScale(sc * (ART()[key] ? 330 / src.height : 1));
+      return o;
+    };
+    if (vi === 0) { this.gateImg = put('gate', x0 + 170, by + 10, 1); if (ART().b_gate) this.gateImg.setScale(560 / this.gateImg.texture.getSourceImage().height); }
+    put('elder', x0 + 640, by, 0.95); put('shop', x0 + 1060, by, 0.95);
+    put('smith', x0 + 1480, by, 0.95); put('inn', x0 + 1880, by, 0.95);
+    const wp = put('waypoint', x0 + 2120, by + 6, ART().b_waypoint ? 0.75 : 1);
+    if (vi > 0) wp.setTint([0xffffff, 0xc8f0c0, 0xd8e8ff, 0xffc0a0, 0xd8c0ff][vi]);
+    if (!ART()[`b_shop_${vi}`]) { const st = put('stall', x0 + 1210, by + 16, 0.9); if (vi > 0) st.setTint([0, 0xb0c090, 0xc0d0f0, 0xd09070, 0xb0a0d0][vi]); }
+    if (!ART()[`b_smith_${vi}`]) put('anvil', x0 + 1600, by + 22, 0.9);
+    const lamp = [0xffb060, 0xc8f07a, 0xffc890, 0xff6a20, 0xa080ff][vi];
+    [430, 980, 1400, 1760, 2240].forEach((dx) => {
+      const x = x0 + dx;
+      this.add.rectangle(x, by + 4, 6, 110, vi === 4 ? 0x1a1424 : 0x2a1a10).setOrigin(0.5, 1).setDepth(by - 199);
+      this.add.rectangle(x, by - 106, 18, 20, lamp).setStrokeStyle(3, 0x1b130d).setDepth(by - 199);
+      this.lights.push(this.add.image(x, by - 100, 'fx_glow').setScale(2.6).setTint(lamp).setAlpha(0.35).setBlendMode('ADD').setDepth(by - 198));
+    });
+    VILLAGE_NPCS.forEach((n) => {
+      const o = { kind: n.kind, vi, name: n.name[vi], x: x0 + n.dx + (n.kind === 'waypoint' ? 0 : 70), y: LANE_TOP - 4 };
+      if (n.kind !== 'waypoint') {
+        const ak = `npc_${n.kind}_${vi}`;
+        if (this.textures.exists(ak)) o.rig = new Puppet(this, o.x, o.y, ak, 215);
+        else o.rig = new Rig(this, o.x, o.y, `${n.kind}_b${vi}`, 1.02);
+        o.rig.face(-1); o.rig.root.setDepth(o.y);
+      }
+      o.label = this.add.text(o.x, o.y - 290, o.name, { fontFamily: 'Georgia, serif', fontSize: '20px', color: '#f3dca0', stroke: '#1b130d', strokeThickness: 5 }).setOrigin(0.5).setDepth(4000).setAlpha(0);
+      this.npcs.push(o);
+    });
+  }
+
+  buildBiomeDecor() {
+    BIOMES.forEach((B, i) => {
+      const start = villageX(i) + VILLAGE_W;
+      for (let x = start + 800; x < bossX(i) - 400; x += 1500 + ((x / 7) % 600)) {
+        if (B.id === 'forest') this.add.image(x, LANE_TOP - 14, 'b_barrow').setOrigin(0.5, 1).setDepth(LANE_TOP - 300).setScale(0.9);
+      }
+      this.add.image(bossX(i) + 450, LANE_TOP + 10, 'b_bridge').setOrigin(0.5, 1).setDepth(LANE_TOP - 300);
+    });
+  }
+
+  // Ключи текстур снаряжения: по ним одеваем и своего героя, и чужих в мультиплеере
+  gearKeys(e) {
+    const ar = (it) => Math.min(4, it.rarity);
+    const g = { w: e.weapon ? `g_${e.weapon.kind}_${ar(e.weapon)}` : null, s: e.shield ? `g_shield_${ar(e.shield)}` : null };
+    ['helm', 'chest', 'gloves', 'boots'].forEach((sl) => {
+      const it = e[sl];
+      if (!it) { g[sl] = null; return; }
+      const styled = it.style && it.style !== 'armor' && it.style !== 'helm';
+      g[sl] = styled ? `g_${it.style}_${it.rarity}` : `g_${sl}_${ar(it)}`;
+      if (sl === 'chest' && styled) g.sk = `g_${it.style}skirt_${it.rarity}`;
+    });
+    return g;
+  }
+  dressRig(r, g) {
+    const ok = (k) => (typeof k === 'string' && /^g_[a-z]+_[0-5]$/.test(k) && this.textures.exists(k) ? k : null);
+    r.setWeapon(ok(g.w)); r.setShield(ok(g.s));
+    ['helm', 'chest', 'gloves', 'boots'].forEach((sl) => r.setGear(sl, ok(g[sl]), sl === 'chest' ? ok(g.sk) : null));
+  }
+  applyGear() {
+    const r = this.hero;
+    this.myGear = this.gearKeys(H.s.equip);
+    this.dressRig(r, this.myGear);
+    this.refreshProcs();
+    const st = stats();
+    H.s.hp = Math.min(H.s.hp, st.maxHp); H.s.mana = Math.min(H.s.mana, st.maxMana);
+  }
+
+
+
+
+  // Портрет героя для окна снаряжения: та же кукла с той же одеждой, снятая в текстуру
+  heroPortrait(cb) {
+    try {
+      const r = new Rig(this, 0, 0, H.s.cls, 1.12);
+      this.dressRig(r, this.gearKeys(H.s.equip));
+      r.face(1); r.update(0.016, 0); r.shadow.setAlpha(0.6);
+      const rt = this.make.renderTexture({ width: 240, height: 330 }, false);
+      rt.draw(r.root, 116, 318);
+      rt.snapshot((img) => { cb(img.src); rt.destroy(); r.destroy(); });
+    } catch (e) { cb(null); }
+  }
+
+  // ---------- мультиплеер: отправка своего состояния и отрисовка чужих героев ----------
+  landKey() { return this.area ? this.area.id : 'm'; }
+  netTick(dt) {
+    const s = H.s, hero = this.hero;
+    if (!hero) return;
+    this.netT = (this.netT || 0) + dt;
+    const moving = Math.hypot(hero.x - (this.lastNX ?? hero.x), this.hy - (this.lastNY ?? this.hy)) / Math.max(dt, 0.001);
+    this.lastNX = hero.x; this.lastNY = this.hy;
+    if (NET.mode !== 'off' && this.netT > 0.2) {
+      this.netT = 0;
+      sendState({ n: s.name || 'Странник', c: s.cls, l: s.level, k: this.landKey(), b: biomeOf(hero.x), x: Math.round(hero.x), y: Math.round(this.hy), f: hero.facing, g: this.myGear, d: s.diff || 0, a: this.lastCast || 0 });
+    }
+    // имя над своим героем
+    if (!this.myLabel) this.myLabel = this.add.text(0, 0, '', { fontFamily: 'Georgia, serif', fontSize: '18px', color: '#f3dca0', stroke: '#1b130d', strokeThickness: 5 }).setOrigin(0.5).setDepth(4000);
+    this.myLabel.setText(s.name || '').setPosition(hero.x, this.hy - 300 * depthScale(this.hy) + this.jumpY).setVisible(!!s.name);
+    // чужие герои: только на той же земле и неподалёку
+    this.ghosts ||= new Map();
+    const key = this.landKey(), alive = new Set();
+    for (const [id, p] of NET.peers) {
+      const st = p.st;
+      if (!st || st.k !== key || typeof st.x !== 'number' || Math.abs(st.x - hero.x) > 2600 || !CLASSES[st.c]) continue;
+      alive.add(id);
+      let gh = this.ghosts.get(id);
+      if (!gh || gh.cls !== st.c) {
+        gh?.rig.destroy(); gh?.label.destroy();
+        const rig = new Rig(this, st.x, clampY(st.y), st.c, 1.12);
+        const label = this.add.text(st.x, st.y - 300, '', { fontFamily: 'Georgia, serif', fontSize: '18px', color: '#bfe0ff', stroke: '#0e0a14', strokeThickness: 5 }).setOrigin(0.5).setDepth(4000);
+        gh = { rig, label, cls: st.c, x: st.x, y: clampY(st.y), gk: '', ca: 0 };
+        this.ghosts.set(id, gh);
+      }
+      const gk = JSON.stringify(st.g || {});
+      if (gk !== gh.gk) { gh.gk = gk; try { this.dressRig(gh.rig, st.g || {}); } catch (e) { /* чужие данные */ } }
+      const ox = gh.x, oy = gh.y;
+      gh.x += (st.x - gh.x) * Math.min(1, dt * 8); gh.y += (clampY(st.y) - gh.y) * Math.min(1, dt * 8);
+      const v = Math.hypot(gh.x - ox, gh.y - oy) / Math.max(dt, 0.001);
+      gh.rig.x = gh.x; gh.rig.y = gh.y; gh.rig.root.setDepth(gh.y).setScale(depthScale(gh.y)).setAlpha(0.92);
+      gh.rig.face(st.f === -1 ? -1 : 1);
+      if (st.a && st.a !== gh.ca) { gh.ca = st.a; gh.rig.play(pick(['slash', 'cast', 'stab']), 0.45); }
+      gh.rig.update(dt, v > 20 ? v : 0);
+      gh.label.setText(`${String(st.n || 'Странник').slice(0, 24)} · ${st.l | 0}`).setPosition(gh.x, gh.y - 300 * depthScale(gh.y));
+    }
+    for (const [id, gh] of this.ghosts) if (!alive.has(id)) { gh.rig.destroy(); gh.label.destroy(); this.ghosts.delete(id); }
+  }
+
+
+  // ---------- портал в деревню (как свиток в Diablo) ----------
+  townPortal() {
+    if (G.paused || this.recall || this.warping) return;
+    const s = H.s, hero = this.hero;
+    if (inVillage(hero.x) && !this.area) { bus.emit('toast', 'Вы уже в деревне.'); return; }
+    const bi = biomeOf(hero.x);
+    const vi = Math.max(...s.visited.filter((v) => v <= bi));
+    this.recall = { t: 1.2, vi, x: hero.x, y: this.hy };
+    this.recallFx = this.add.image(hero.x, this.hy - 100, 'fx_glow').setTint(0x9ac8ff).setBlendMode('ADD').setScale(2, 4).setAlpha(0.2).setDepth(this.hy + 2);
+    this.floatText(hero.x, this.hy - 280, 'Портал…', '#bfe0ff', 22);
+  }
+  updateRecall(dt, moved) {
+    const R = this.recall; if (!R) return;
+    if (moved) { this.recall = null; this.recallFx?.destroy(); bus.emit('toast', 'Портал прерван.'); return; }
+    R.t -= dt; this.recallFx?.setAlpha(0.2 + (1.2 - R.t) * 0.6).setPosition(this.hero.x, this.hy - 100);
+    if (R.t > 0) return;
+    this.recall = null; this.recallFx?.destroy();
+    H.s.tpBack = { x: Math.round(R.x), y: Math.round(R.y), a: this.area ? this.area.id : null };
+    this.usePortal({ to: { x: villageX(R.vi) + 520, y: LANE_TOP + 60, A: null } });
+    this.time.delayedCall(400, () => this.placeBackPortal());
+  }
+  placeBackPortal() {
+    this.backPortal?.img.destroy(); this.backPortal?.label.destroy(); this.backGlow?.destroy();
+    this.portals = this.portals.filter((p) => p !== this.backPortal); this.backPortal = null;
+    const tp = H.s.tpBack; if (!tp || this.area || !inVillage(this.hero.x)) return;
+    const x = villageX(biomeOf(this.hero.x)) + 300, iy = LANE_TOP + 40;
+    const img = this.add.image(x, iy, 'p_portal').setOrigin(0.5, 1).setDepth(iy - 220).setTint(0xc8e0ff);
+    const label = this.add.text(x, iy - 290, 'Портал назад', { fontFamily: 'Georgia, serif', fontSize: '19px', color: '#bfe0ff', stroke: '#1b130d', strokeThickness: 5 }).setOrigin(0.5).setDepth(4000).setAlpha(0);
+    const A = tp.a ? AREAS.find((a) => a.id === tp.a) : null;
+    const p = { kind: 'portal', x, iy, ay: iy, key: 'p_portal', img, label, name: 'Портал назад', dir: 'any', to: { x: tp.x, y: tp.y, A }, back: true };
+    this.backGlow = this.add.image(x, iy - 80, 'fx_glow').setTint(0x9ac8ff).setBlendMode('ADD').setScale(2.4, 4).setAlpha(0.4).setDepth(iy - 1);
+    this.portals.push(p); this.backPortal = p;
+  }
+
+  // ---------- боковые пути ----------
+  setBounds(A) {
+    this.area = A;
+    const cam = this.cameras.main;
+    if (A) cam.setBounds(A.x0, 0, A.len, VIEW_H); else cam.setBounds(0, 0, WORLD_LEN, VIEW_H);
+  }
+  buildPortals() {
+    const P = (o) => {
+      const img = this.add.image(o.x, o.iy, o.key).setOrigin(0.5, o.decal ? 0.5 : 1).setDepth(o.decal ? -20 : o.iy - 220).setScale(o.sc || 1);
+      if (o.tint) img.setTint(o.tint);
+      const label = this.add.text(o.x, o.decal ? o.iy - 62 : o.iy - (o.lh || 250), o.name, { fontFamily: 'Georgia, serif', fontSize: '19px', color: o.col || '#f3dca0', stroke: '#1b130d', strokeThickness: 5, align: 'center' }).setOrigin(0.5).setDepth(4000).setAlpha(0);
+      const p = { kind: 'portal', ...o, img, label };
+      this.portals.push(p); return p;
+    };
+    const roadName = (road) => (road === 'm' ? 'основная дорога' : AREAS.find((a) => a.id === road).name);
+    const areaOf = (road) => (road === 'm' ? null : AREAS.find((a) => a.id === road));
+    const UP_Y = LANE_TOP - 2, LOW_Y = 650;
+    // маркер перехода с дороги from в точке x на дорогу to
+    const marker = (from, x, to, tx) => {
+      const A = areaOf(to), F = areaOf(from), dest = { x: tx, y: LANE_TOP + 60, A };
+      const caveTint = [0xb08a70, 0x90a080, 0xc0d0e8, 0xa07060, 0x8070a0];
+      if (A?.kind === 'cave') return P({ x, iy: UP_Y, ay: LANE_TOP + 20, key: 'p_cave', sc: 1.3, lh: 360, name: `Пещера: ${A.name}  ▲`, dir: 'up', to: dest, tint: caveTint[A.bi] });
+      if (F?.kind === 'cave') return P({ x, iy: UP_Y, ay: LANE_TOP + 20, key: 'p_cave', sc: 1.3, lh: 360, name: `Выход: ${roadName(to)}  ▲`, dir: 'up', to: dest, tint: 0xfff0c8 });
+      const d = roadLevel(to) - roadLevel(from);
+      if (d > 0) return P({ x, iy: UP_Y, ay: LANE_TOP + 20, key: 'p_up', name: `Наверх: ${roadName(to)}  ▲`, dir: 'up', to: dest, lh: 250 });
+      if (d < 0) return P({ x, iy: LOW_Y, ay: LOW_Y, key: 'p_down', decal: true, name: `Вниз: ${roadName(to)}  ▼`, dir: 'down', to: { ...dest, y: LANE_BOT - 40 } });
+      return P({ x, iy: UP_Y, ay: LANE_TOP + 20, key: 'p_fork', name: `Развилка: ${roadName(to)}  ▲`, dir: 'up', to: dest, lh: 230 });
+    };
+    LINKS.forEach((L) => { marker(L.a.road, L.a.x, L.b.road, L.b.x); marker(L.b.road, L.b.x, L.a.road, L.a.x); });
+    AREAS.forEach((A) => {
+      const end = A.x0 + A.len - 220;
+      if (A.end === 'exit') {
+        const nv = BIOMES[A.bi + 1];
+        P({ x: end, iy: UP_Y, ay: LANE_TOP + 20, key: 'p_fork', name: `${nv ? `Дорога к деревне ${nv.village}` : 'К краю дороги'}  ▲`, dir: 'up', to: { x: bossX(A.bi) + 330, y: LANE_TOP + 60, A: null }, lh: 230, col: '#ffe08a' });
+      } else if (A.end === 'dead') {
+        const entry = LINKS.find((L) => L.b.road === A.id && L.a.road === 'm');
+        P({ x: end, iy: LANE_TOP + 40, ay: LANE_TOP + 40, key: 'p_portal', name: 'Портал ко входу', dir: 'any', to: { x: (entry?.a.x ?? A.entry) + 90, y: LANE_TOP + 60, A: null }, col: '#bfe0ff', lh: 290 });
+        const ch = P({ x: end - 260, iy: LANE_TOP + 34, ay: LANE_TOP + 40, key: 'p_chest', name: 'Сундук', dir: 'any', col: '#ffd23a', lh: 120 });
+        ch.kind = 'chest'; ch.A = A;
+        if ((H.s.areas?.[A.id] || 0) & 2) { ch.img.setAlpha(0.45); ch.off = true; }
+      }
+    });
+    // завалы на основной дороге, если выход из края на другой дороге
+    this.walls = [];
+    BIOMES.forEach((B, bi) => {
+      if (EXIT[bi] === 'm') return;
+      const x = wallX(bi);
+      const img = this.add.image(x, LANE_BOT + 20, 'p_wall').setOrigin(0.5, 1).setDepth(LANE_BOT + 30);
+      const label = this.add.text(x, LANE_TOP - 140, 'Завал. Путь дальше — по другой дороге края', { fontFamily: 'Georgia, serif', fontSize: '19px', color: '#ffb080', stroke: '#1b130d', strokeThickness: 5, align: 'center', wordWrap: { width: 300 } }).setOrigin(0.5).setDepth(4000).setAlpha(0);
+      this.walls.push({ x, img, label });
+    });
+    this.portalGlow = this.portals.filter((p) => p.key === 'p_portal').map((p) => this.add.image(p.x, p.iy - 80, 'fx_glow').setTint(0x9ac8ff).setBlendMode('ADD').setScale(2.4, 4).setAlpha(0.4).setDepth(p.iy - 1));
+  }
+  usePortal(p) {
+    if (this.warping) return;
+    if (p.back) { H.s.tpBack = null; this.time.delayedCall(320, () => this.placeBackPortal()); }
+    this.warping = true;
+    const cam = this.cameras.main;
+    cam.fadeOut(260, 0, 0, 0);
+    this.time.delayedCall(280, () => {
+      this.goTo(p.to.x, p.to.y, p.to.A);
+      cam.fadeIn(320, 0, 0, 0);
+      this.warping = false;
+    });
+  }
+  goTo(x, y, A) {
+    // всё, что лежит на земле, герой забирает с собой
+    this.loot.forEach((l) => {
+      if (l.kind === 'gold') H.s.gold += l.v;
+      else if (l.kind === 'pot') H.s.potions[l.v] = Math.min(10, H.s.potions[l.v] + 1);
+      else if (!addToBag(l.v)) { l.sp.destroy(); l.glow?.destroy(); return; }
+      l.sp.destroy(); l.glow?.destroy();
+    });
+    this.loot = [];
+    bus.emit('bag');
+    this.clearField();
+    this.setBounds(A || null);
+    this.hero.x = x; this.hy = Phaser.Math.Clamp(y, LANE_TOP, LANE_BOT); this.hero.root.y = this.hy;
+    H.s.x = x; H.s.y = this.hy;
+    this.minions.forEach((m) => { m.x = x - 80; });
+    this.moveTarget = null; this.pendingNpc = null;
+    this.cameras.main.centerOn(x, VIEW_H / 2);
+    this.cur = biomeOf(x); this.showSet(this.setKeyAt(x), true);
+    this.resetSpawns();
+    bus.emit('toast', A ? A.name : (inVillage(x) ? BIOMES[this.cur].village : BIOMES[this.cur].name));
+    this.placeBackPortal();
+    save();
+  }
+  openChest(c) {
+    const s = H.s, C = cls(), A = c.A;
+    if (c.off || ((s.areas?.[A.id] || 0) & 2)) { this.floatText(c.x, c.ay - 120, 'Сундук пуст', '#a89878', 20); return; }
+    s.areas ||= {}; s.areas[A.id] = (s.areas[A.id] || 0) | 2;
+    c.off = true; c.img.setAlpha(0.45); c.label.setText('Пустой сундук');
+    const lvl = this.zoneLevel(c.x);
+    this.dropLoot(c.x - 30, c.ay, 'item', makeItem(lvl + 1, Math.max(2, rollRarity(0.2)), null, C));
+    if (Math.random() < 0.5) this.dropLoot(c.x + 10, c.ay, 'item', makeItem(lvl, rollRarity(0.1), null, C));
+    this.dropLoot(c.x + 40, c.ay, 'gold', 60 + lvl * 14);
+    this.dropLoot(c.x + 70, c.ay, 'pot', Math.random() < 0.5 ? 'hp' : 'mana');
+    sfx.gold(); this.ringFx(c.x, c.ay, 0xffd23a, 160);
+    save();
+  }
+
+  // ---------- эпохальные вещи: автоматические атаки и эффекты ----------
+  refreshProcs() {
+    const old = Object.fromEntries((this.procs || []).map((p) => [p.E.id, p.t]));
+    this.procs = equipped().filter((it) => it.epoch && EPOCH_BY_ID[it.epoch]).map((it) => { const E = EPOCH_BY_ID[it.epoch]; return { E, t: old[E.id] ?? E.cd * 0.5 }; });
+  }
+  updateProcs(dt, speed) {
+    if (!this.procs?.length) return;
+    const st = stats();
+    for (const p of this.procs) {
+      p.t -= dt;
+      if (p.t > 0) continue;
+      const tr = p.E.trig;
+      if (tr === 'every' || (tr === 'move' && speed > 60) || (tr === 'low' && H.s.hp < st.maxHp * 0.3)) { if (this.fireProc(p.E)) p.t = p.E.cd; else p.t = 0.5; }
+    }
+  }
+  procEvent(kind, ctx) {
+    if (!this.procs?.length) return;
+    for (const p of this.procs) if (p.E.trig === kind && p.t <= 0 && this.fireProc(p.E, ctx)) p.t = p.E.cd;
+  }
+  fireProc(E, ctx) {
+    const hero = this.hero, hx = hero.x, hy = this.hy, st = stats();
+    const near = (r) => this.nearest(r);
+    switch (E.id) {
+      case 'e_thunder': { const t = near(650); if (!t) return false; this.boltFx(t.x, t.y); this.chainLightning({ x: t.x, y: -20 }, t, 2, { mult: 1.3 }, '#cfe8ff'); return true; }
+      case 'e_reaper': { const e = ctx; if (!e) return false; this.explosion(e.x, e.y, 190, this.roll(0.9).d / 0.7, 0xe6dfc8, e); this.sparks(e.x, e.y - 80, 0xe6dfc8, e.y); return true; }
+      case 'e_maw': this.explosion(hx, hy, 250, this.roll(1.2).d / 0.7, 0xff6a20); this.ringFx(hx, hy, 0xff6a20, 260); return true;
+      case 'e_heart': {
+        this.healHero(st.maxHp * 0.4); this.ringFx(hx, hy, 0xfff0a0, 320); this.floatText(hx, hy - 280, 'Сердце Вечного Города', '#fff0a0', 24);
+        this.enemies.forEach((e) => { if (e.hp > 0 && ell(e, hx, hy) < 320) this.hitEnemy(e, this.roll(0.6).d, { knock: 70 * (Math.sign(e.x - hx) || 1), stun: 0.8 }); });
+        return true;
+      }
+      case 'e_frost': {
+        if (!near(340)) return false;
+        this.ringFx(hx, hy, 0x9fe0ff, 340);
+        this.enemies.forEach((e) => { if (e.hp > 0 && ell(e, hx, hy) < 340) this.hitEnemy(e, this.roll(0.7).d, { slow: 0.5, freeze: 1 }); });
+        return true;
+      }
+      case 'e_stars': {
+        let best = null, bn = 0;
+        for (const e of this.enemies) { if (e.hp <= 0 || Math.abs(e.x - hx) > 700) continue; const n = this.enemies.filter((o) => o.hp > 0 && ell(o, e.x, e.y) < 200).length; if (n > bn) { bn = n; best = e; } }
+        if (!best) return false; this.meteor(best.x, best.y, { mult: 1.8, radius: 170 }); return true;
+      }
+      case 'e_blades': {
+        const ts = this.enemies.filter((e) => e.hp > 0 && ell(e, hx, hy) < 700).sort((a, b) => ell(a, hx, hy) - ell(b, hx, hy)).slice(0, 2);
+        if (!ts.length) return false;
+        ts.forEach((t, i) => this.time.delayedCall(i * 90, () => this.shoot({ tex: 'fx_bolt', tint: 0xc8a8ff, scale: 1.3 }, { mult: 0.65, speed: 1100, range: 760, pierce: 1 }, hx, hy, t.x, t.y)));
+        return true;
+      }
+      case 'e_eagle': {
+        const ts = this.enemies.filter((e) => e.hp > 0 && ell(e, hx, hy) < 800).sort((a, b) => ell(a, hx, hy) - ell(b, hx, hy)).slice(0, 3);
+        if (!ts.length) return false;
+        for (let i = 0; i < 3; i++) { const t = ts[i % ts.length]; this.time.delayedCall(i * 70, () => this.shoot({ tex: 'fx_arrow', tint: 0xffe08a }, { mult: 0.7, speed: 1300, range: 900 }, hx, hy, t.x, t.y)); }
+        return true;
+      }
+      case 'e_abyss': this.addZone(hx - hero.facing * 40, hy, 150, 2.5, this.roll(0.45).d, 0x8a40ff); return true;
+      case 'e_aegis': {
+        if (this.guard) return false;
+        this.guard = { v: st.maxHp * 0.25, t: 8 };
+        this.shieldFx = this.add.image(hx, hy - 110, 'fx_glow').setTint(0xffd27a).setBlendMode('ADD').setScale(4.6, 5.8).setAlpha(0.45);
+        this.floatText(hx, hy - 280, 'Эгида', '#ffd27a', 22); return true;
+      }
+    }
+    return false;
+  }
+
+  // ---------- взаимодействие ----------
+  isNear(n) {
+    if (n.ay !== undefined) return !n.off && Math.abs(n.x - this.hero.x) < 110 && Math.abs(n.ay - this.hy) < 80;
+    return Math.abs(n.x - this.hero.x) < 120 && (n.kind === 'cache' ? Math.abs(n.y - this.hy) < 90 : this.hy < LANE_TOP + 70);
+  }
+  nearNpc() { return [...this.npcs, ...this.caches, ...(this.portals || [])].find((n) => this.isNear(n)); }
+  tryInteract() { if (G.paused) return false; const n = this.nearNpc(); if (n) { this.interact(n); return true; } return false; }
+
+  interact(n) {
+    this.hero.face(Math.sign(n.x - this.hero.x) || 1);
+    n.rig?.face(Math.sign(this.hero.x - n.x) || -1);
+    const s = H.s;
+    if (n.kind === 'cache') return this.openCache(n);
+    if (n.kind === 'portal') return this.usePortal(n);
+    if (n.kind === 'chest') return this.openChest(n);
+    if (n.kind === 'merchant') { if (s.shopAt !== n.vi) refreshShop(n.vi); return bus.emit('shop', n); }
+    if (n.kind === 'smith') return bus.emit('smith', n);
+    if (n.kind === 'waypoint') return bus.emit('waypoint', n);
+    if (n.kind === 'elder') {
+      const lines = [...ELDER[n.vi]];
+      if (n.vi === 0 && s.ended) lines.push('«Свет над вратами горит. Это ты сделал? Тогда, может, и тебе пора домой».');
+      return bus.emit('dialog', { name: n.name, lines });
+    }
+    if (n.kind === 'inn') {
+      const st = stats(); s.hp = st.maxHp; s.mana = st.maxMana;
+      this.floatText(this.hero.x, this.hy - 260, 'Отдых', '#9fe0ff');
+      return bus.emit('dialog', { name: n.name, lines: ['Вы отдыхаете у очага. Здоровье и мана восстановлены.', this.rumor(n.vi)] });
+    }
+  }
+
+  // Слух: обычно болтовня, иногда — ключ к тайнику (если ещё не найден)
+  rumor(vi) {
+    const s = H.s;
+    const sec = SECRETS.find((x) => x.biome === vi && !s.secrets[x.id]);
+    const visits = (s.rumorSeen[vi] = (s.rumorSeen[vi] || 0) + 1);
+    if (sec && (visits >= 3 || Math.random() < 0.3)) {
+      s.secrets[sec.id] = 'known';
+      this.refreshCaches();
+      bus.emit('toast', `Тайна: ${BIOMES[vi].name}. Ищите тайник в пути.`);
+      return sec.rumor;
+    }
+    const pool = RUMORS[vi];
+    return pool[(visits * 7 + rint(0, pool.length - 1)) % pool.length];
+  }
+
+  refreshCaches() {
+    this.caches.forEach((c) => { c.img.destroy(); c.glow.destroy(); c.label.destroy(); });
+    this.caches = [];
+    SECRETS.forEach((sec) => {
+      if (H.s.secrets[sec.id] !== 'known') return;
+      const x = villageX(sec.biome) + VILLAGE_W + sec.dx, y = LANE_TOP + 30;
+      const glow = this.add.image(x, y, 'fx_glow').setTint(0xffd23a).setBlendMode('ADD').setScale(2.2, 1).setAlpha(0.5).setDepth(y - 1);
+      const img = this.add.image(x, y, 'b_cache').setOrigin(0.5, 1).setDepth(y).setScale(1.1);
+      const label = this.add.text(x, y - 110, 'Тайник', { fontFamily: 'Georgia, serif', fontSize: '20px', color: '#ffd23a', stroke: '#1b130d', strokeThickness: 5 }).setOrigin(0.5).setDepth(4000).setAlpha(0);
+      this.caches.push({ kind: 'cache', sec, x, y, img, glow, label, name: 'Тайник' });
+    });
+  }
+
+  openCache(c) {
+    const s = H.s;
+    s.secrets[c.sec.id] = 'found';
+    s.pages.push(c.sec.id);
+    const C = cls();
+    const pool = UNIQUES.filter((u) => !u.cls || u.cls === C.id);
+    const it = makeItem(s.level + 1, 4, pick(pool).slot, C);
+    this.dropLoot(c.x, c.y, 'item', it);
+    this.dropLoot(c.x + 30, c.y, 'gold', 40 + s.level * 12);
+    this.refreshCaches();
+    bus.emit('dialog', { name: 'Тайник', lines: [`Под слоем земли — сундук. Внутри: ${it.name} и пожелтевший лист.`, c.sec.page], page: true });
+    save();
+  }
+
+  travel(vi) {
+    const x = villageX(vi) + 2000;
+    this.clearField();
+    this.hero.x = x; this.hy = LANE_TOP + 60; this.hero.root.y = this.hy;
+    H.s.x = x;
+    this.setBounds(null);
+    this.cameras.main.centerOn(x, VIEW_H / 2);
+    this.showBiome(vi, true);
+    this.placeBackPortal?.();
+    if (H.s.shopAt !== vi) refreshShop(vi);
+    this.resetSpawns();
+    save();
+  }
+
+  clearField() {
+    this.enemies.forEach((e) => { e.rig.destroy(); e.bar.destroy(); });
+    this.minions.forEach((m) => m.rig.destroy());
+    this.projectiles.forEach((p) => p.sp.destroy());
+    this.zones.forEach((z) => z.g.destroy());
+    this.corpses.forEach((c) => c.g?.destroy());
+    this.enemies = []; this.projectiles = []; this.zones = []; this.minions = []; this.corpses = [];
+    this.bossSpawned = {}; bus.emit('boss', null);
+  }
+
+  // ---------- спавн ----------
+  resetSpawns() {
+    this.spawns = []; this.bossSpawned = this.bossSpawned || {};
+    const A = this.area;
+    if (A) {
+      const B = BIOMES[A.bi];
+      for (let x = A.x0 + 700; x < A.x0 + A.len - 700; x += 520 + Math.random() * 200) {
+        const n = 3 + Math.floor(Math.random() * 3);
+        this.spawns.push({ x, bi: A.bi, elite: Math.random() < 0.35, group: Array.from({ length: n }, () => pick(B.monsters)) });
+      }
+      if (!H.s.areas?.[A.id] && A.end !== 'exit') this.spawns.push({ x: A.x0 + A.len - 650, bi: A.bi, champ: true, group: [B.monsters[A.kind === 'cave' ? 3 : 2]] });
+      return;
+    }
+    BIOMES.forEach((B, bi) => {
+      const a = villageX(bi) + VILLAGE_W + 700, b = bossX(bi) - 500;
+      for (let x = a; x < b; x += 480 + Math.random() * 220) {
+        const prog = (x - a) / (b - a);
+        const pool = prog < 0.25 ? B.monsters.slice(0, 2) : prog < 0.6 ? B.monsters.slice(0, 3) : B.monsters;
+        const n = 2 + Math.floor(prog * 3 + Math.random() * 2);
+        this.spawns.push({ x, bi, group: Array.from({ length: n }, () => pick(pool)) });
+      }
+    });
+  }
+  zoneLevel(x) {
+    const A = areaAt(x); if (A) return this.zoneLevel(A.entry) + 2;
+    const D = (H.s.diff || 0) * 24;
+    const bi = biomeOf(x), a = villageX(bi) + VILLAGE_W, b = bossX(bi);
+    const prog = Phaser.Math.Clamp((x - a) / (b - a), 0, 1);
+    return 1 + bi * 6 + Math.floor(prog * 6) + D;
+  }
+
+  spawnEnemy(type, x, y, opt = {}) {
+    let def = MONSTERS[type];
+    if (opt.champ) def = { ...def, name: `${def.name} — вожак`, scale: def.scale * 1.35, xp: def.xp * 8, champ: true, dmg: def.dmg * 1.5 };
+    else if (opt.elite) def = { ...def, xp: Math.round(def.xp * 1.5), elite: true };
+    if (this.area) x = Phaser.Math.Clamp(x, this.area.x0 + 120, this.area.x0 + this.area.len - 120);
+    const lvl = def.boss ? 7 + biomeOf(x) * 6 + (H.s.diff || 0) * 24 : this.zoneLevel(x);
+    y = clampY(y ?? rnd(LANE_TOP, LANE_BOT));
+    const ak = `mon_${type}`;
+    const h = 200 * def.scale;
+    const rig = this.textures.exists(ak) ? new Puppet(this, x, y, ak, h, { fly: def.fly }) : new Rig(this, x, y, def.look, def.scale);
+    if (def.tint && !this.textures.exists(ak)) { rig.tintAll = def.tint; rig.restoreTint(); }
+    rig.face(-1);
+    const hpK = 1 + 0.16 * (lvl - 1), dK = 1 + 0.1 * (lvl - 1);
+    const e = {
+      type, def, rig, lvl, x, y,
+      hp: Math.round(def.hp * hpK * (def.champ ? 6 : def.elite ? 1.6 : 1)), maxHp: Math.round(def.hp * hpK * (def.champ ? 6 : def.elite ? 1.6 : 1)), dmg: def.dmg * dK,
+      cd: rnd(0.3, def.atkCd), stun: 0, slow: 0, slowT: 0, dots: [], vuln: 0, vulnT: 0, weak: 0, weakT: 0, attacking: 0,
+      spacing: rnd(-10, 40), laneOff: rnd(-40, 40), bar: this.add.graphics().setDepth(4500),
+    };
+    if (def.champ) { rig.tintAll = 0xffd890; rig.restoreTint(); }
+    this.enemies.push(e);
+    if (def.boss || def.champ) bus.emit('boss', e);
+    return e;
+  }
+
+  spawnMinion(ss) {
+    const x = this.hero.x - this.hero.facing * 70, y = clampY(this.hy + rnd(-40, 40));
+    const rig = this.textures.exists('mon_skeleton') ? new Puppet(this, x, y, 'mon_skeleton', 190) : new Rig(this, x, y, 'skeleton', 0.95);
+    rig.tintAll = 0xc8ffd8; rig.restoreTint();
+    const m = { rig, x, y, hp: ss.hp, maxHp: ss.hp, mult: ss.mult, cd: 0.5, minion: true };
+    this.minions.push(m);
+    this.ringFx(x, y, 0x9affc0, 90);
+  }
+
+  // ---------- главный цикл ----------
+  update(time, deltaMs) {
+    const dt = Math.min(0.05, deltaMs / 1000);
+    this.parallax();
+    this.netTick(dt);
+    if (G.paused) { this.hero.update(0, 0); return; }
+    const s = H.s, st = stats(), hero = this.hero;
+
+    // смена края
+    const bi = biomeOf(hero.x);
+    if (bi !== this.cur) this.showBiome(bi);
+    else { const key = this.setKeyAt(hero.x); if (key !== this.curKey) this.showSet(key); }
+    if (!s.visited.includes(bi) && inVillage(hero.x)) { s.visited.push(bi); bus.emit('toast', `Путевой камень: ${BIOMES[bi].village}`); }
+
+    // движение героя
+    let dx = 0, dy = 0;
+    const k = this.keys;
+    if (k.LEFT.isDown || k.A.isDown) dx -= 1;
+    if (k.RIGHT.isDown || k.D.isDown) dx += 1;
+    if (k.UP.isDown || k.W.isDown) dy -= 1;
+    if (k.DOWN.isDown || k.S.isDown) dy += 1;
+    // стрелка вверх у дома/жителя — войти или поговорить
+    if (Phaser.Input.Keyboard.JustDown(k.UP) || Phaser.Input.Keyboard.JustDown(k.W)) { const n = this.nearNpc(); if (n && (n.kind === 'cache' || ((n.kind === 'portal' || n.kind === 'chest') && n.dir !== 'down') || (!n.ay && this.hy <= LANE_TOP + 70))) { this.interact(n); return; } }
+    if (Phaser.Input.Keyboard.JustDown(k.DOWN) || Phaser.Input.Keyboard.JustDown(k.S)) { const n = this.nearNpc(); if (n && n.kind === 'portal' && n.dir !== 'up') { this.interact(n); return; } }
+    if (Phaser.Input.Keyboard.JustDown(k.E)) { if (this.tryInteract()) return; }
+    if (Phaser.Input.Keyboard.JustDown(k.T)) this.townPortal();
+    if (this.heroDown > 0) {
+      this.heroDown -= dt; dx = 0; dy = 0;
+      if (this.heroDown <= 0) { this.tweens.add({ targets: hero.body, angle: 0, duration: 200 }); this.invuln = 0.6; }
+    } else if (dx || dy) { this.moveTarget = null; this.pendingNpc = null; }
+    if (this.heroDown > 0) { /* лежит */ } else if (this.moveTarget) {
+      const mx = this.moveTarget.x - hero.x, my = this.moveTarget.y - this.hy;
+      const d = Math.hypot(mx, my * 1.6);
+      if (d < 10) { this.moveTarget = null; if (this.pendingNpc) { const n = this.pendingNpc; this.pendingNpc = null; this.interact(n); } }
+      else { dx = mx / d; dy = (my * 1.6) / d; }
+    }
+    let speed = 0;
+    if (!this.dashing) {
+      const len = Math.hypot(dx, dy) || 1;
+      const v = 270 * st.speed;
+      let nx = hero.x + (dx / len) * v * dt;
+      const ny = clampY(this.hy + (dy / len) * v * 0.65 * dt);
+      const lim = this.limitX();
+      if (nx > lim) {
+        nx = lim;
+        if (dx > 0 && !this.barrierMsg) {
+          this.barrierMsg = 3;
+          const bi2 = biomeOf(lim), atWall = !this.area && EXIT[bi2] !== 'm' && Math.abs(lim - wallX(bi2)) < 200;
+          if (atWall) bus.emit('toast', 'Дорогу завалило. Выход из края — на одной из других дорог.');
+          else if (!this.area || BOSS_AT[this.area.bi].road === this.area.id) bus.emit('toast', `${MONSTERS[BIOMES[bi2].boss].name} перекрывает путь. Победите его.`);
+        }
+      }
+      nx = Math.max(this.minX(), nx);
+      speed = Math.hypot(nx - hero.x, ny - this.hy) / dt;
+      hero.x = nx; this.hy = ny;
+      if (Math.abs(dx) > 0.2) hero.face(Math.sign(dx));
+    }
+    this.updateRecall(dt, speed > 30);
+    if (this.barrierMsg) this.barrierMsg = Math.max(0, this.barrierMsg - dt);
+    if (Phaser.Input.Keyboard.JustDown(k.SPACE) && this.jumpY === 0) this.jumpV = -720;
+    if (this.jumpY < 0 || this.jumpV < 0) { this.jumpV += 2100 * dt; this.jumpY = Math.min(0, this.jumpY + this.jumpV * dt); if (this.jumpY === 0) this.jumpV = 0; }
+    hero.root.y = this.hy; hero.root.setDepth(this.hy); hero.root.setScale(depthScale(this.hy));
+    hero.body.y = this.jumpY;
+    hero.update(dt, speed);
+    s.x = hero.x; s.y = this.hy;
+
+    // регенерация, усиления
+    s.hp = Math.min(st.maxHp, s.hp + st.hpRegen * dt);
+    s.mana = Math.min(st.maxMana, s.mana + st.manaRegen * dt);
+    if (this.buff) { this.buff.t -= dt; if (this.buff.t <= 0) this.buff = null; }
+    if (this.guard) { this.guard.t -= dt; this.shieldFx?.setPosition(hero.x, this.hy - 110 + this.jumpY).setDepth(this.hy + 1); if (this.guard.t <= 0 || this.guard.v <= 0) this.endGuard(); }
+    this.invuln = Math.max(0, this.invuln - dt);
+    this.potions(st, dt);
+
+    // навыки
+    this.castLock -= dt;
+    for (const id of Object.keys(this.cds)) this.cds[id] = Math.max(0, this.cds[id] - dt);
+    if (!this.victoryShown && !this.area && H.s.bosses.includes(BIOMES.length - 1) && hero.x > bossX(BIOMES.length - 1) + 700) { this.victoryShown = true; bus.emit('victory'); }
+    if (this.castLock <= 0 && !this.dashing && !(this.heroDown > 0)) {
+      for (const id of s.bar) {
+        if (!id || (this.cds[id] || 0) > 0) continue;
+        const ss = skillStats(id);
+        if (s.mana < ss.mana) continue;
+        if (castSkill(this, id, ss, skillDefOf(id))) { castSound(id, skillDefOf(id)); s.mana -= ss.mana; this.cds[id] = ss.cd; this.skillHits = (this.skillHits || 0) + 1; this.lastCast = (this.lastCast || 0) + 1; this.procEvent('cast'); break; }
+      }
+    }
+
+    this.updateProcs(dt, speed);
+    this.updateEnemies(dt);
+    this.updateMinions(dt);
+    this.updateProjectiles(dt);
+    this.updateZones(dt);
+    this.updateLoot(dt);
+    this.updateSpawns(dt);
+    this.updateNpcs(dt);
+    this.corpses = this.corpses.filter((c) => { c.t -= dt; if (c.t <= 0) { c.g?.destroy(); return false; } return true; });
+
+    if (s.hp <= 0) return this.heroDeath();
+    this.musT = (this.musT || 0) + dt;
+    if (this.musT > 0.5) {
+      this.musT = 0;
+      const near = this.enemies.filter((e) => e.hp > 0 && Math.abs(e.x - hero.x) < 1000);
+      const hot = near.length >= 6 || near.some((e) => e.def.boss);
+      if (hot) this.calmT = 0; else this.calmT = (this.calmT || 0) + 0.5;
+      if (hot) this.battle = true; else if (this.calmT > 5 || near.length <= 1) this.battle = false;
+      setMusic({ biome: biomeOf(hero.x), village: inVillage(hero.x), battle: !!this.battle, cls: s.cls });
+    }
+    this.saveT += dt; if (this.saveT > 8) { this.saveT = 0; save(); }
+    this.hudT += dt; if (this.hudT > 0.08) { this.hudT = 0; bus.emit('hud', this.hudData()); }
+  }
+
+  // Границы движения: конец дороги, босс, завал
+  limitX() {
+    const s = H.s, x = this.hero.x;
+    if (this.area) {
+      const A = this.area, spot = BOSS_AT[A.bi];
+      if (spot.road === A.id && !s.bosses.includes(A.bi)) return spot.x + 380;
+      return A.x0 + A.len - 60;
+    }
+    const bi = biomeOf(x);
+    if (EXIT[bi] !== 'm' && x < wallX(bi)) return wallX(bi) - 90;
+    for (let i = bi; i < BIOMES.length; i++) {
+      if (EXIT[i] !== 'm') {
+        if (i > bi) return wallX(i) - 90;
+        if (!s.bosses.includes(i)) return (i + 1) * SEG - 400; // за завалом, путь в следующий край ещё закрыт
+        continue;
+      }
+      if (!s.bosses.includes(i)) return bossX(i) + 380;
+    }
+    return WORLD_LEN - 100;
+  }
+  minX() {
+    if (this.area) return this.area.x0 + 60;
+    const x = this.hero.x, bi = biomeOf(x);
+    if (EXIT[bi] !== 'm' && x >= wallX(bi)) return wallX(bi) + 90;
+    return 60;
+  }
+
+  parallax() {
+    const sx = this.cameras.main.scrollX;
+    const set = this.sets[this.curKey];
+    set?.layers.forEach((l) => (l.s.tilePositionX = (sx * l.f) / (l.s.tileScaleX || 1)));
+    this.lights.forEach((g, i) => g.setAlpha(0.3 + Math.sin(this.time.now / 300 + i) * 0.06));
+  }
+
+  hudData() {
+    const st = stats(), s = H.s, x = this.hero.x, bi = biomeOf(x);
+    return {
+      hp: s.hp, maxHp: st.maxHp, mana: s.mana, maxMana: st.maxMana, level: s.level, xp: s.xp, need: xpNeed(s.level),
+      cds: s.bar.map((id) => (id ? { id, left: this.cds[id] || 0, cd: skillStats(id).cd, nomana: s.mana < skillStats(id).mana } : null)),
+      potions: s.potions, gold: s.gold, points: s.points,
+      prompt: this.nearNpc()?.name || null,
+      diff: H.s.diff ? diffName(H.s.diff) : '',
+      zone: this.area ? `${this.area.name} · ур. ${this.zoneLevel(x)}` : inVillage(x) ? BIOMES[bi].village : `${BIOMES[bi].name} · ур. ${this.zoneLevel(x)}`,
+      buff: !!this.buff, guard: !!this.guard, minions: this.minions.length,
+    };
+  }
+
+  updateNpcs(dt) {
+    const near = this.nearNpc();
+    this.npcs.forEach((n) => { n.rig?.update(dt, 0); n.label.setAlpha(Phaser.Math.Linear(n.label.alpha, n === near ? 1 : 0, 0.15)); });
+    this.portals?.forEach((p) => { const d = Math.abs(p.x - this.hero.x); p.label.setAlpha(Phaser.Math.Linear(p.label.alpha, p === near ? 1 : d < 650 ? 0.55 : 0, 0.12)); });
+    this.walls?.forEach((w) => w.label.setAlpha(Phaser.Math.Linear(w.label.alpha, !this.area && Math.abs(w.x - this.hero.x) < 500 ? 1 : 0, 0.1)));
+    this.portalGlow?.forEach((g, i) => g.setAlpha(0.3 + Math.sin(this.time.now / 300 + i) * 0.12));
+    this.caches.forEach((c) => { c.label.setAlpha(Phaser.Math.Linear(c.label.alpha, c === near ? 1 : 0.6, 0.15)); c.glow.setAlpha(0.4 + Math.sin(this.time.now / 250) * 0.15); });
+  }
+
+  potions(st, dt) {
+    const s = H.s;
+    this.potionCd.hp -= dt; this.potionCd.mana -= dt;
+    const k = 1 + st.potion;
+    if (s.hp < st.maxHp * 0.35 && s.potions.hp > 0 && this.potionCd.hp <= 0) {
+      s.potions.hp--; this.potionCd.hp = 4; this.healHero(st.maxHp * 0.45 * k);
+      this.floatText(this.hero.x - 30, this.hy - 250, '+ зелье лечения', '#ff7a6a');
+    }
+    if (s.mana < st.maxMana * 0.2 && s.potions.mana > 0 && this.potionCd.mana <= 0) {
+      s.potions.mana--; this.potionCd.mana = 4; s.mana = Math.min(st.maxMana, s.mana + st.maxMana * 0.6 * k);
+      this.floatText(this.hero.x + 30, this.hy - 250, '+ зелье маны', '#7ab0ff');
+    }
+  }
+
+  healHero(v) { const st = stats(); H.s.hp = Math.min(st.maxHp, H.s.hp + v); }
+
+  // ---------- выбор целей и урон ----------
+  nearest(range, filter = () => true, from = { x: this.hero.x, y: this.hy }) {
+    let best = null, bd = 1e9;
+    for (const e of this.enemies) {
+      if (e.hp <= 0) continue;
+      const d = ell(e, from.x, from.y);
+      if (d <= range && d < bd && filter(e, d)) { best = e; bd = d; }
+    }
+    return best;
+  }
+
+  roll(mult, ss = {}) {
+    const st = stats();
+    let d = rnd(st.min, st.max + 1) * mult * st.dmgMul * (this.buff ? 1 + this.buff.v : 1);
+    const crit = Math.random() < st.crit + (ss.crit || 0);
+    if (crit) d *= 1.7;
+    return { d: Math.max(1, Math.round(d)), crit };
+  }
+
+  endGuard() {
+    if (this.guard?.heal) this.healHero(stats().maxHp * this.guard.heal);
+    this.guard = null; this.shieldFx?.destroy(); this.shieldFx = null;
+  }
+
+  // Снаряд героя: летит к точке (tx, ty), бьёт врагов на пути
+  shoot(def, ss, x, y, tx, ty, opts = {}) {
+    const ang = Math.atan2((ty - y) * 1, tx - x);
+    const speed = ss.speed || 900;
+    const sp = this.add.image(x, y - 120, def.tex || 'fx_bolt').setDepth(y + 3).setScale((def.scale || 1) * (opts.small ? 0.6 : 1));
+    if (def.tint) sp.setTint(def.tint);
+    if (def.tex === 'fx_bolt') sp.setBlendMode('ADD');
+    if (!def.spin) sp.rotation = ang;
+    const p = { sp, x, y, vx: Math.cos(ang) * speed, vy: Math.sin(ang) * speed, life: (opts.range || ss.range) / speed + 0.1, spin: def.spin, friendly: true, hit: new Set(), pierce: ss.pierce || 0, bounce: ss.bounce || 0, ss, def, ret: ss.ret, small: opts.small };
+    this.projectiles.push(p);
+  }
+
+  projHit(p, e) {
+    const ss = p.ss, dir = Math.sign(p.vx) || 1;
+    const r = this.roll(ss.mult * (p.small ? 0.5 : 1), ss);
+    this.hitEnemy(e, r.d, { crit: r.crit, knock: (ss.knock || 8) * dir, slow: ss.slow, freeze: ss.freeze && Math.random() < ss.freeze ? 1 : 0, stun: ss.freeze && Math.random() < ss.freeze ? (ss.freezeDur || 1) : 0, burn: ss.burn ? r.d * ss.burn : 0, bleed: ss.bleed ? r.d * ss.bleed : 0 });
+    if (ss.explode && !p.small) {
+      this.explosion(e.x, e.y, ss.explode, r.d, p.def.tint || 0xff8a2a, e);
+      if (ss.zone) this.addZone(e.x, e.y, ss.explode * 1.4, 3, r.d * ss.zone, 0xff6a20);
+      for (let i = 0; i < (ss.cluster || 0); i++) this.time.delayedCall(150 + i * 120, () => this.explosion(e.x + rnd(-90, 90), clampY(e.y + rnd(-50, 50)), ss.explode * 0.6, Math.round(r.d * 0.5), 0xff9a3a));
+      if (ss.split) for (let i = 0; i < ss.split; i++) this.shoot(p.def, ss, e.x, e.y, e.x + dir * 300, clampY(e.y + (i - 1) * 70), { small: true, range: 320 });
+    }
+    if (ss.chainJumps) this.chainLightning({ x: e.x, y: e.y - 100 }, this.nearest(320, (o) => o !== e, e), ss.chainJumps - 1, { mult: ss.mult * 0.6 }, '#bfe0ff', new Set([e]));
+    if (p.bounce > 0) {
+      const n = this.nearest(420, (o) => !p.hit.has(o), e);
+      if (n) { p.bounce--; const a = Math.atan2(n.y - e.y, n.x - e.x), sp = Math.hypot(p.vx, p.vy); p.vx = Math.cos(a) * sp; p.vy = Math.sin(a) * sp; p.life = 0.6; return false; }
+    }
+    if (p.pierce > 0) { p.pierce--; return false; }
+    return true;
+  }
+
+  explosion(x, y, radius, dmg, tint, skip) {
+    const g = this.add.image(x, y - 60, 'fx_glow').setTint(tint).setBlendMode('ADD').setDepth(y + 5).setScale(0.4);
+    this.tweens.add({ targets: g, scaleX: radius / 26, scaleY: radius / 38, alpha: 0, duration: 380, onComplete: () => g.destroy() });
+    this.enemies.forEach((o) => { if (o !== skip && o.hp > 0 && ell(o, x, y) < radius) this.hitEnemy(o, Math.max(1, Math.round(dmg * 0.7)), { knock: 14 * Math.sign(o.x - x) }); });
+  }
+
+  chainLightning(from, t, jumps, ss, color, hitSet = new Set()) {
+    let a = from, cur = t;
+    const step = (n) => {
+      if (!cur || n < 0) return;
+      hitSet.add(cur);
+      this.boltLine(a.x, a.y, cur.x, cur.y - 100, color);
+      const r = this.roll(ss.mult, ss); this.hitEnemy(cur, r.d, { crit: r.crit, stun: ss.stun });
+      a = { x: cur.x, y: cur.y - 100 };
+      const prev = cur;
+      cur = this.nearest(340, (o) => !hitSet.has(o), prev);
+      this.time.delayedCall(90, () => step(n - 1));
+    };
+    step(jumps);
+  }
+
+  meteor(x, y, ss) {
+    const mark = this.add.image(x, y, 'fx_glow').setTint(0xff4a1a).setAlpha(0.4).setScale(ss.radius / 30, ss.radius / 90).setDepth(y - 2);
+    const m = this.add.image(x - 260, -80, 'fx_meteor').setBlendMode('ADD').setDepth(y + 10).setScale(1.6);
+    this.tweens.add({ targets: m, x, y: y - 40, duration: 700, ease: 'Quad.in', onComplete: () => {
+      m.destroy(); mark.destroy(); this.cameras.main.shake(140, 0.006);
+      const r = this.roll(ss.mult, ss);
+      this.explosion(x, y, ss.radius, r.d / 0.7, 0xff7a2a);
+      if (ss.zone) this.addZone(x, y, ss.radius * 1.5, 3, r.d * ss.zone, 0xff6a20);
+    } });
+  }
+
+  explodeCorpse(c, ss) {
+    c.g?.destroy();
+    this.corpses = this.corpses.filter((o) => o !== c);
+    const dmg = Math.round(c.maxHp * ss.mult * 0.6 + this.roll(1).d);
+    this.explosion(c.x, c.y, ss.radius, dmg / 0.7, 0xff6a4a);
+    if (ss.poison) this.enemies.forEach((e) => { if (e.hp > 0 && ell(e, c.x, c.y) < ss.radius) e.dots.push({ dps: dmg * ss.poison, t: 3, col: '#8fe05a' }); });
+  }
+
+  addZone(x, y, w, t, dps, tint, o = {}) {
+    const g = this.add.image(x, y + 6, 'fx_glow').setTint(tint).setBlendMode('ADD').setScale(w / 50, 0.8).setDepth(y - 30).setAlpha(0.6);
+    const cloud = o.slow ? this.add.image(x, y - 40, 'fx_cloud').setTint(tint).setAlpha(0.35).setScale(w / 110, 1.4).setDepth(y + 1) : null;
+    this.zones.push({ x, y, w, t, dps, g, cloud, tick: 0, slow: o.slow, holy: o.holy });
+  }
+
+  hitEnemy(e, dmg, o = {}) {
+    if (e.hp <= 0) return;
+    dmg = Math.max(1, Math.round(dmg * (1 + (e.vuln || 0))));
+    e.hp -= dmg;
+    if (!o.quiet) e.rig.flash(o.freeze ? 0x9fe0ff : 0xffffff);
+    if (o.knock && !e.def.boss) e.x += o.knock;
+    if (o.stun) e.stun = Math.max(e.stun, o.stun);
+    if (o.slow) { e.slow = Math.max(e.slow, o.slow); e.slowT = 3; }
+    if (o.bleed) e.dots.push({ dps: o.bleed, t: 3, col: '#c03030' });
+    if (o.burn) e.dots.push({ dps: o.burn, t: 3, col: '#ff8a2a' });
+    const st = stats();
+    const leech = (o.leech || 0) + st.leech;
+    if (leech) this.healHero(dmg * leech);
+    this.floatText(e.x + rnd(-20, 20), e.y - 200 * e.def.scale - 20, o.crit ? `${dmg}!` : `${dmg}`, o.crit ? '#ffd23a' : '#fff4e0', o.crit ? 34 : o.quiet ? 18 : 24);
+    if (!o.quiet) { this.sparks(e.x, e.y - 100 * e.def.scale, o.crit ? 0xffd23a : 0xffffff, e.y); sfx.hit(o.crit); }
+    this.drawBar(e);
+    if (e.hp <= 0) this.killEnemy(e);
+  }
+
+  hitHero(raw, from) {
+    if (this.invuln > 0) return;
+    const st = stats();
+    let d = (raw * (1 - (from?.weak || 0))) * 100 / (100 + st.armor * 4);
+    if (this.guard) {
+      const a = Math.min(this.guard.v, d); this.guard.v -= a; d -= a;
+      if (this.guard.thorns && from && from.hp > 0) this.hitEnemy(from, Math.max(1, Math.round(raw * this.guard.thorns)), { quiet: true });
+    }
+    if (st.thorns && from && from.hp > 0) this.hitEnemy(from, Math.max(1, Math.round(raw * st.thorns)), { quiet: true });
+    d = Math.round(d);
+    if (d > 0) {
+      H.s.hp -= d; sfx.hurt();
+      this.hero.flash(0xff3030);
+      this.floatText(this.hero.x + rnd(-15, 15), this.hy - 250, `-${d}`, '#ff5040', 26);
+      this.wear(pick(['helm', 'chest', 'gloves', 'boots', 'shield']), 0.18);
+      if (from?.def.drain) { from.hp = Math.min(from.maxHp, from.hp + d); this.drawBar(from); }
+      this.procEvent('hurt');
+    }
+  }
+
+  wear(slot, chance) {
+    const it = H.s.equip[slot];
+    if (!it || it.dur <= 0 || Math.random() > chance) return;
+    it.dur -= 1;
+    if (it.dur === 0) { bus.emit('toast', `${it.name}: предмет сломан! Почините его у кузнеца.`); bus.emit('gear'); }
+  }
+
+  killEnemy(e) {
+    e.rig.die(); e.bar.destroy(); sfx.kill();
+    this.procEvent('kill', e);
+    const s = H.s, C = cls();
+    this.gainXp(Math.round(e.def.xp * (1 + 0.15 * (e.lvl - 1))));
+    this.dropLoot(e.x, e.y, 'gold', rint(1, 4) * e.lvl + (e.def.boss ? 120 * (biomeOf(e.x) + 1) : 0));
+    this.corpses.push({ x: e.x, y: e.y, maxHp: e.maxHp, t: 12 });
+    if (this.corpses.length > 12) this.corpses.shift();
+    if (e.def.boss) {
+      const bi = biomeOf(e.x);
+      if (!s.bosses.includes(bi)) s.bosses.push(bi);
+      bus.emit('boss', null);
+      for (let i = 0; i < 4; i++) this.dropLoot(e.x - 60 + i * 40, e.y, 'item', makeItem(e.lvl + 1, i === 0 ? 5 : i === 1 ? 4 : Math.max(2, rollRarity(0.2)), null, C));
+      if (bi === BIOMES.length - 1 && !s.ended) { s.ended = true; this.time.delayedCall(1200, () => bus.emit('dialog', { name: 'Край дороги', lines: [...ENDING, ...(s.pages.length >= 5 ? ['Пять страниц записок складываются в одну. Теперь ты помнишь своё имя.'] : [])], page: true, then: () => { this.victoryShown = true; bus.emit('victory'); } })); }
+      else bus.emit('toast', `${e.def.name} повержен! Путь к деревне ${BIOMES[bi + 1]?.village || ''} свободен.`);
+      save();
+    } else if (e.def.champ) {
+      bus.emit('boss', null);
+      this.dropLoot(e.x, e.y, 'item', makeItem(e.lvl + 1, Math.max(2, rollRarity(0.25)), null, C));
+      this.dropLoot(e.x + 40, e.y, 'gold', 40 + e.lvl * 10);
+      if (this.area) { (s.areas ||= {})[this.area.id] = (s.areas[this.area.id] || 0) | 1; }
+    } else {
+      if (Math.random() < (e.def.elite ? 0.32 : 0.18)) this.dropLoot(e.x + rnd(-20, 20), e.y, 'item', makeItem(e.lvl, rollRarity(biomeOf(e.x) * 0.01 + (s.diff || 0) * 0.03), null, C));
+      if (Math.random() < 0.08) this.dropLoot(e.x + rnd(-20, 20), e.y, 'pot', Math.random() < 0.5 ? 'hp' : 'mana');
+    }
+    this.time.delayedCall(50, () => { this.enemies = this.enemies.filter((o) => o !== e); });
+  }
+
+  gainXp(n) {
+    const s = H.s;
+    s.xp += n;
+    while (s.xp >= xpNeed(s.level)) {
+      s.xp -= xpNeed(s.level); s.level++; s.points++;
+      const st = stats(); s.hp = st.maxHp; s.mana = st.maxMana;
+      this.ringFx(this.hero.x, this.hy, 0xffd27a, 220);
+      this.floatText(this.hero.x, this.hy - 300, `Уровень ${s.level}!`, '#ffd27a', 36); sfx.level();
+      bus.emit('levelup');
+    }
+  }
+
+  dropLoot(x, y, kind, v) {
+    const key = kind === 'gold' ? 'loot_gold' : kind === 'pot' ? 'loot_pot' : `loot_${v.rarity}`;
+    const sp = this.add.image(x, y - 80, key).setDepth(y + 1).setScale(1.3);
+    const glow = kind === 'item' ? this.add.image(x, y + 6, 'fx_glow').setTint(RARITY[v.rarity].glow).setBlendMode('ADD').setAlpha(v.rarity >= 3 ? 0.9 : 0.6).setScale(v.rarity >= 3 ? 1.8 : 1.2, 0.5).setDepth(y) : null;
+    this.tweens.add({ targets: sp, y, duration: 420, ease: 'Bounce.out' });
+    if (kind === 'item' && v.rarity >= 3) bus.emit('toast', `${RARITY[v.rarity].name}: ${v.name}!`);
+    this.loot.push({ x, y, kind, v, sp, glow, age: 0 });
+  }
+
+  updateLoot(dt) {
+    this.loot = this.loot.filter((l) => {
+      l.age += dt;
+      if (l.age < 0.45) return true;
+      const dx = this.hero.x - l.x, dy = this.hy - l.y;
+      const d = Math.hypot(dx, dy);
+      if (d < 240 && !l.full) { const k = Math.min(1, (700 * dt) / Math.max(1, d)); l.x += dx * k; l.y += dy * k; l.sp.setPosition(l.x, l.y).setDepth(l.y + 1); l.glow?.setPosition(l.x, l.y + 6); }
+      if (Math.hypot(this.hero.x - l.x, this.hy - l.y) > 40) return true;
+      if (l.kind === 'gold') { sfx.gold(); H.s.gold += l.v; this.floatText(l.x, l.y - 60, `+${l.v} зол.`, '#ffd23a', 20); }
+      else if (l.kind === 'pot') { H.s.potions[l.v] = Math.min(10, H.s.potions[l.v] + 1); this.floatText(l.x, l.y - 60, l.v === 'hp' ? '+ зелье лечения' : '+ зелье маны', '#ff9a8a', 20); }
+      else {
+        if (!addToBag(l.v)) { if (!l.full) { l.full = true; bus.emit('toast', 'Сумка полна. Продайте вещи торговцу.'); } return true; }
+        this.floatText(l.x, l.y - 60, l.v.name, RARITY[l.v.rarity].color, 20); sfx.item(l.v.rarity);
+        bus.emit('bag');
+      }
+      l.sp.destroy(); l.glow?.destroy();
+      return false;
+    });
+  }
+
+  // ---------- монстры и прислужники ----------
+  updateEnemies(dt) {
+    const hero = this.hero;
+    for (const e of this.enemies) {
+      if (e.hp <= 0) continue;
+      e.dots = e.dots.filter((d) => {
+        d.t -= dt; d.acc = (d.acc || 0) + d.dps * dt;
+        if (d.acc >= 1) { const n = Math.floor(d.acc); d.acc -= n; e.hp -= n; this.floatText(e.x, e.y - 180 * e.def.scale, `${n}`, d.col, 18); this.drawBar(e); if (e.hp <= 0) this.killEnemy(e); }
+        return d.t > 0;
+      });
+      if (e.hp <= 0) continue;
+      e.slowT = Math.max(0, e.slowT - dt); if (!e.slowT) e.slow = 0;
+      if (e.vulnT > 0) { e.vulnT -= dt; if (e.vulnT <= 0) { e.vuln = 0; e.weak = 0; e.rig.tintAll = e.def.tint && !(e.rig instanceof Puppet) ? e.def.tint : null; e.rig.restoreTint(); } }
+      e.cd -= dt;
+      const place = () => { e.rig.x = e.x; e.rig.y = e.y; e.rig.root.setDepth(e.y); e.rig.root.setScale(depthScale(e.y)); };
+      if (e.stun > 0) { e.stun -= dt; e.rig.update(dt, 0); place(); this.drawBar(e); continue; }
+      // цель — ближайший из героя и прислужников
+      let tgt = { x: hero.x, y: this.hy, hero: true };
+      for (const m of this.minions) if (ell(m, e.x, e.y) < ell(tgt, e.x, e.y)) tgt = m;
+      const dx = tgt.x - e.x, dir = Math.sign(dx) || 1, ad = Math.abs(dx);
+      e.rig.face(dir);
+      let mx = 0, my = 0;
+      const want = e.def.ranged ? 340 : e.def.range * 0.8 + e.spacing;
+      const sp = e.def.speed * (1 - e.slow);
+      // прыжок гарпии и прочих прыгунов: дуга к цели, удар при приземлении
+      if (e.leap) {
+        const L = e.leap; L.t += dt; const k = Math.min(1, L.t / L.dur);
+        e.x = L.x0 + (L.x1 - L.x0) * k; e.y = clampY(L.y0 + (L.y1 - L.y0) * k);
+        place(); e.rig.y = e.y - Math.sin(k * Math.PI) * 150; e.rig.update(dt, 0); this.drawBar(e);
+        if (k >= 1) {
+          e.leap = null; e.cd = e.def.atkCd * 1.6;
+          this.ringFx(e.x, e.y, 0xd8c8a0, 120, 0.6);
+          if (tgt.hero && Math.abs(hero.x - e.x) < 110 && Math.abs(this.hy - e.y) < 80 && this.jumpY > -80) { this.hitHero(e.dmg * 1.3, e); hero.x += dir * 40; }
+          else if (!tgt.hero && Math.abs(tgt.x - e.x) < 110) this.hitMinion(tgt, e.dmg * 1.3);
+        }
+        continue;
+      }
+      if (e.def.pounce && e.attacking <= 0 && e.cd <= 0 && ad > 180 && ad < 480 && Math.abs(tgt.y - e.y) < 170) {
+        e.leap = { t: 0, dur: 0.6, x0: e.x, y0: e.y, x1: tgt.x - dir * 45, y1: tgt.y };
+        e.rig.play('slash', 0.6);
+        continue;
+      }
+      // трусливая мелочь: ранена — убегает, потом возвращается
+      if (e.def.coward && !e.fled && e.hp < e.maxHp * 0.45) { e.fled = true; e.flee = 2.4; }
+      if (e.flee > 0) {
+        e.flee -= dt;
+        e.rig.face(-dir);
+        e.x -= dir * sp * 1.3 * dt;
+        const away = tgt.y < (LANE_TOP + LANE_BOT) / 2 ? LANE_BOT : LANE_TOP;
+        e.y = clampY(e.y + Math.sign(away - e.y) * sp * 0.5 * dt);
+        place(); e.rig.update(dt, sp * 1.3); this.drawBar(e);
+        continue;
+      }
+      const wantY = clampY(tgt.y + (e.def.ranged ? e.laneOff * 1.5 : e.laneOff * 0.5));
+      if (e.attacking > 0) {
+        e.attacking -= dt;
+        if (e.attacking <= 0) {
+          if (e.def.ranged) this.enemyBolt(e, tgt);
+          else if (Math.abs(tgt.x - e.x) < e.def.range + 30 && Math.abs(tgt.y - e.y) < 70) {
+            if (tgt.hero) {
+              if (this.jumpY > -80) {
+                this.hitHero(e.dmg, e);
+                const kc = e.def.knock === true ? 0.25 : e.def.knock || 0;
+                if (kc && Math.random() < kc) this.knockDown(dir);
+              }
+            } else this.hitMinion(tgt, e.dmg);
+            if (e.def.coward) e.flee = 0.9; // ударил — и наутёк
+          }
+        }
+      } else {
+        if (ad > want) mx = sp * dir;
+        else if (e.def.ranged && ad < 200) mx = -sp * dir;
+        if (Math.abs(wantY - e.y) > 6) my = Math.sign(wantY - e.y) * sp * 0.6;
+      }
+      if (ad <= e.def.range && Math.abs(tgt.y - e.y) < (e.def.ranged ? 200 : 70) && e.cd <= 0 && e.attacking <= 0) {
+        e.cd = e.def.atkCd * rnd(0.85, 1.2); e.attacking = e.def.boss ? 0.55 : 0.35;
+        e.rig.play(e.def.ranged ? 'cast' : e.def.boss ? 'slash' : pick(['slash', 'stab']), e.def.boss ? 0.8 : 0.55);
+      }
+      let nx = e.x + mx * dt;
+      const vi = biomeOf(e.x);
+      const vEnd = villageX(vi) + VILLAGE_W + 80;
+      if (nx < vEnd && e.x >= vEnd - 1) nx = vEnd; // деревня безопасна
+      e.x = nx; e.y = clampY(e.y + my * dt);
+      place();
+      e.rig.update(dt, Math.hypot(mx, my));
+      this.drawBar(e);
+      if (Math.abs(hero.x - e.x) > 1900 && !e.def.boss) { e.hp = 0; e.rig.destroy(); e.bar.destroy(); this.enemies = this.enemies.filter((o) => o !== e); }
+    }
+  }
+
+  hitMinion(m, dmg) {
+    m.hp -= dmg; m.rig.flash(0xff4040);
+    if (m.hp <= 0) { m.rig.die(); this.minions = this.minions.filter((o) => o !== m); }
+  }
+
+  updateMinions(dt) {
+    for (const m of this.minions) {
+      m.cd -= dt;
+      const t = this.nearest(600, () => true, m);
+      let mx = 0, my = 0;
+      if (t) {
+        const dx = t.x - m.x, dir = Math.sign(dx) || 1; m.rig.face(dir);
+        if (Math.abs(dx) > 90) mx = 140 * dir;
+        if (Math.abs(t.y - m.y) > 10) my = Math.sign(t.y - m.y) * 90;
+        if (Math.abs(dx) < 110 && Math.abs(t.y - m.y) < 60 && m.cd <= 0) {
+          m.cd = 1.2; m.rig.play('slash', 0.5);
+          this.time.delayedCall(220, () => { if (t.hp > 0) this.hitEnemy(t, this.roll(m.mult).d, { knock: 8 * dir }); });
+        }
+      } else {
+        const dx = this.hero.x - this.hero.facing * 90 - m.x;
+        if (Math.abs(dx) > 40) { mx = 200 * Math.sign(dx); m.rig.face(Math.sign(dx)); }
+        if (Math.abs(this.hy - m.y) > 30) my = Math.sign(this.hy - m.y) * 100;
+      }
+      m.x += mx * dt; m.y = clampY(m.y + my * dt);
+      m.rig.x = m.x; m.rig.y = m.y; m.rig.root.setDepth(m.y).setScale(depthScale(m.y));
+      m.rig.update(dt, Math.hypot(mx, my));
+      if (Math.abs(this.hero.x - m.x) > 1400) { m.x = this.hero.x - 80; }
+    }
+  }
+
+  enemyBolt(e, tgt) {
+    const y0 = e.y, ang = Math.atan2(tgt.y - y0, tgt.x - e.x), speed = e.def.bomb ? 380 : 430;
+    const sp = this.add.image(e.x + Math.cos(ang) * 30, y0 - 140, e.def.bomb ? 'fx_meteor' : 'fx_bolt').setDepth(y0 + 3).setBlendMode('ADD').setScale(e.def.bomb ? 0.7 : 1.3).setTint(e.def.ranged);
+    this.projectiles.push({ sp, x: e.x, y: y0, vx: Math.cos(ang) * speed, vy: Math.sin(ang) * speed, life: 2.2, hostile: true, dmg: e.dmg, src: e, hit: new Set(), poison: e.def.poison });
+  }
+
+  drawBar(e) {
+    const g = e.bar; g.clear();
+    if (e.hp <= 0 || e.def.boss || e.def.champ) return;
+    const w = 70 * Math.max(0.8, e.def.scale), y = e.y - 222 * e.def.scale * depthScale(e.y) - 6 - (e.def.fly ? 60 : 0);
+    g.fillStyle(0x140c08, 0.8).fillRect(e.x - w / 2 - 2, y - 2, w + 4, 10);
+    g.fillStyle(e.vuln ? 0xb060ff : 0xc0281c, 1).fillRect(e.x - w / 2, y, w * Math.max(0, e.hp / e.maxHp), 6);
+    if (e.stun > 0) g.fillStyle(0xffd27a, 1).fillRect(e.x - w / 2, y + 7, w * Math.min(1, e.stun / 2), 2);
+  }
+
+  updateProjectiles(dt) {
+    this.projectiles = this.projectiles.filter((p) => {
+      p.life -= dt; p.x += p.vx * dt; p.y += p.vy * dt;
+      p.sp.setPosition(p.x, p.y - 120).setDepth(p.y + 3);
+      if (p.spin) p.sp.rotation += p.spin * dt;
+      let done = p.life <= 0;
+      if (p.hostile) {
+        if (Math.abs(p.x - this.hero.x) < 40 && Math.abs(p.y - this.hy) < 45 && this.jumpY > -90) {
+          this.hitHero(p.dmg, p.src); done = true;
+          if (p.poison) this.floatText(this.hero.x, this.hy - 230, 'Яд!', '#8fe05a');
+        }
+      } else {
+        for (const e of this.enemies) {
+          if (e.hp <= 0 || p.hit.has(e) || ell(e, p.x, p.y) > 55) continue;
+          p.hit.add(e);
+          if (this.projHit(p, e)) { done = true; break; }
+        }
+        if (done && p.ret && !p.returning) { p.returning = true; done = false; p.vx *= -1; p.vy *= -1; p.life = 0.8; p.hit.clear(); }
+        if (p.life <= 0 && p.ret && !p.returning) { p.returning = true; done = false; p.vx *= -1; p.vy *= -1; p.life = (p.ss.range / Math.hypot(p.vx, p.vy)); p.hit.clear(); }
+      }
+      if (done) this.tweens.add({ targets: p.sp, alpha: 0, duration: 120, onComplete: () => p.sp.destroy() });
+      return !done;
+    });
+  }
+
+  updateZones(dt) {
+    this.zones = this.zones.filter((z) => {
+      z.t -= dt; z.tick -= dt;
+      z.g.setAlpha(0.35 + Math.random() * 0.3);
+      if (z.tick <= 0) {
+        z.tick = 0.5;
+        this.enemies.forEach((e) => {
+          if (e.hp <= 0 || Math.abs(e.x - z.x) > z.w / 2 || Math.abs(e.y - z.y) > 80) return;
+          this.hitEnemy(e, Math.max(1, Math.round((z.dps / 2) * (z.holy && e.def.undead ? 2 : 1))), { quiet: true });
+          if (z.slow) { e.slow = Math.max(e.slow, z.slow); e.slowT = 1; }
+        });
+      }
+      if (z.t <= 0) { z.g.destroy(); z.cloud?.destroy(); return false; }
+      return true;
+    });
+  }
+
+  updateSpawns(dt) {
+    const hero = this.hero, W = this.scale.width;
+    // босс края: на той дороге, где выход
+    {
+      const bi = biomeOf(hero.x), spot = BOSS_AT[bi], road = this.area ? this.area.id : 'm';
+      if (!H.s.bosses.includes(bi) && !this.bossSpawned[bi] && road === spot.road && hero.x > spot.x - W * 0.8 && hero.x < spot.x + 600) {
+        this.bossSpawned[bi] = true;
+        const B = BIOMES[bi];
+        this.spawnEnemy(B.boss, spot.x, (LANE_TOP + LANE_BOT) / 2);
+        this.spawnEnemy(B.monsters[2], spot.x + 90);
+        this.spawnEnemy(B.monsters[1], spot.x - 60);
+        bus.emit('toast', `${MONSTERS[B.boss].name} преграждает путь!`); sfx.horn();
+      }
+    }
+    if (inVillage(hero.x)) return;
+    const alive = this.enemies.filter((e) => e.hp > 0).length;
+    this.spawns = this.spawns.filter((sp) => {
+      if (Math.abs(sp.x - hero.x) < W * 0.75 && alive < 9 && biomeOf(sp.x) === biomeOf(hero.x)) {
+        const side = sp.x >= hero.x ? 1 : -1;
+        sp.group.forEach((t, i) => this.spawnEnemy(t, sp.champ ? sp.x : hero.x + side * (W * 0.62 + i * 70 + rnd(0, 40)), rnd(LANE_TOP, LANE_BOT), { elite: sp.elite, champ: sp.champ }));
+        if (sp.champ) { bus.emit('toast', 'Вожак преграждает путь!'); sfx.horn(); }
+        return false;
+      }
+      return true;
+    });
+    if (this.area) return;
+    this.ambush -= dt;
+    if (this.ambush <= 0) {
+      this.ambush = rnd(12, 18);
+      if (alive < 4) {
+        const B = BIOMES[biomeOf(hero.x)];
+        const side = Math.random() < 0.35 ? -1 : 1;
+        for (let i = 0; i < rint(1, 3); i++) {
+          const x = hero.x + side * (W * 0.62 + i * 60);
+          if (!inVillage(x) && biomeOf(x) === biomeOf(hero.x)) this.spawnEnemy(pick(B.monsters), x);
+        }
+      }
+    }
+  }
+
+  // Новый круг: сброс боссов и открытых деревень, по желанию — выше сложность. Герой и вещи остаются.
+  newCycle(up) {
+    const s = H.s;
+    if (up) s.diff = (s.diff || 0) + 1;
+    s.bosses = []; s.visited = [0]; s.areas = {}; s.ended = false; s.shopAt = -1;
+    this.bossSpawned = {}; this.victoryShown = false;
+    this.travel(0);
+    this.portals.forEach((p) => { if (p.kind === 'chest') { p.off = false; p.img.setAlpha(1); p.label.setText('Сундук'); } });
+    bus.emit('toast', `Сложность: ${diffName(s.diff || 0)}. Путь начинается снова.`);
+    save();
+  }
+
+  // Сбит с ног: герой падает, не двигается и не бьёт
+  knockDown(dir) {
+    if (this.heroDown > 0 || this.invuln > 0) return;
+    this.heroDown = 1.0;
+    const hero = this.hero;
+    hero.x = Math.max(this.area ? this.area.x0 + 60 : 60, hero.x + dir * 90);
+    this.tweens.add({ targets: hero.body, angle: -78 * hero.facing, duration: 160, ease: 'Quad.out' });
+    this.floatText(hero.x, this.hy - 260, 'Сбит с ног!', '#ffb060', 26);
+    this.cameras.main.shake(120, 0.006);
+  }
+
+  heroDeath() { G.paused = true; this.hero.die(); bus.emit('death'); }
+
+  respawn() {
+    const s = H.s, st = stats();
+    this.heroDown = 0;
+    s.gold = Math.floor(s.gold * 0.9);
+    s.hp = st.maxHp; s.mana = st.maxMana;
+    this.endGuard(); this.buff = null;
+    this.hero.destroy();
+    const vi = Math.max(...s.visited.filter((v) => v <= biomeOf(s.x)));
+    this.makeHero(villageX(vi) + 1000, LANE_TOP + 60);
+    this.cameras.main.startFollow(this.hero.root, true, 0.12, 0);
+    this.travel(vi);
+    G.paused = false;
+  }
+
+  // ---------- эффекты ----------
+  floatText(x, y, txt, color, size = 22) {
+    const t = this.add.text(x, y, txt, { fontFamily: 'Georgia, serif', fontStyle: 'bold', fontSize: `${size}px`, color, stroke: '#140c08', strokeThickness: 5 }).setOrigin(0.5).setDepth(6000);
+    this.tweens.add({ targets: t, y: y - 60, alpha: 0, duration: 900, ease: 'Quad.out', onComplete: () => t.destroy() });
+  }
+  slashFx(x, y, dir, color, scale) {
+    const g = this.add.graphics().setDepth(y + 4).setBlendMode('ADD');
+    const c = Phaser.Display.Color.HexStringToColor(color).color;
+    const cx = x + dir * 40, cy = y - 120;
+    g.lineStyle(10 * scale, c, 0.9); g.beginPath(); g.arc(cx, cy, 80 * scale, dir > 0 ? -1.4 : Math.PI - 1.8, dir > 0 ? 1.0 : Math.PI + 1.4); g.strokePath();
+    g.lineStyle(4, 0xffffff, 0.9); g.beginPath(); g.arc(cx, cy, 72 * scale, dir > 0 ? -1.2 : Math.PI - 1.6, dir > 0 ? 0.8 : Math.PI + 1.2); g.strokePath();
+    this.tweens.add({ targets: g, alpha: 0, duration: 220, onComplete: () => g.destroy() });
+  }
+  ringFx(x, y, tint, r, alpha = 1) {
+    const g = this.add.image(x, y - 90, 'fx_glow').setTint(tint).setBlendMode('ADD').setDepth(y + 4).setScale(0.5).setAlpha(alpha);
+    this.tweens.add({ targets: g, scaleX: r / 28, scaleY: r / 64, alpha: 0, duration: 520, onComplete: () => g.destroy() });
+  }
+  sparks(x, y, tint, depth) {
+    for (let i = 0; i < 6; i++) {
+      const s = this.add.image(x, y, 'fx_spark').setTint(tint).setBlendMode('ADD').setDepth(depth + 6).setScale(rnd(0.4, 0.9));
+      this.tweens.add({ targets: s, x: x + rnd(-60, 60), y: y + rnd(-60, 30), alpha: 0, duration: rnd(220, 420), onComplete: () => s.destroy() });
+    }
+  }
+  trailFx(x, y) {
+    const g = this.add.image(x, y - 100, 'fx_glow').setTint(0xffd27a).setBlendMode('ADD').setScale(1.6, 3).setAlpha(0.4).setDepth(y - 1);
+    this.tweens.add({ targets: g, alpha: 0, duration: 250, onComplete: () => g.destroy() });
+  }
+  boltLine(x0, y0, x1, y1, color) {
+    const g = this.add.graphics().setDepth(5500).setBlendMode('ADD');
+    const c = Phaser.Display.Color.HexStringToColor(color).color;
+    const pts = [[x0, y0]];
+    for (let i = 1; i < 7; i++) { const t = i / 7; pts.push([x0 + (x1 - x0) * t + rnd(-14, 14), y0 + (y1 - y0) * t + rnd(-14, 14)]); }
+    pts.push([x1, y1]);
+    [[8, c, 0.5], [3, 0xffffff, 1]].forEach(([w, cc, a]) => { g.lineStyle(w, cc, a); g.beginPath(); g.moveTo(...pts[0]); pts.forEach((p) => g.lineTo(...p)); g.strokePath(); });
+    this.tweens.add({ targets: g, alpha: 0, duration: 260, onComplete: () => g.destroy() });
+  }
+  boltFx(x, y) { this.boltLine(x + rnd(-30, 30), -20, x, y - 60, '#cfe8ff'); this.ringFx(x, y, 0xcfe8ff, 90); this.cameras.main.shake(80, 0.004); }
+  beamFx(x0, y0, x1, y1, tint) {
+    const g = this.add.graphics().setDepth(5500).setBlendMode('ADD');
+    g.lineStyle(7, tint, 0.8); g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.strokePath();
+    this.tweens.add({ targets: g, alpha: 0, duration: 350, onComplete: () => g.destroy() });
+  }
+}
+
+export { CLASSES, SEG };

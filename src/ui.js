@@ -1,0 +1,511 @@
+// DOM-интерфейс в духе Diablo.
+import { CLASSES, CLASS_IDS, MAX_RANK, MAX_EXT } from './classes.js';
+import { RARITY, SLOTS, SLOT_NAMES, AFFIX, UNIQUE_BY_ID, EPOCH_BY_ID, STYLES, STYLE_NAMES, itemPower } from './items.js';
+import { BIOMES, SECRETS, diffName } from './world.js';
+import { randomName, cleanName } from './names.js';
+import { NET, sendChat, player, savePlayer } from './net.js';
+import { H, bus, stats, learnedSkills, skillIds, skillDefOf, canRank, canExt, extState, PERK, TIER_LVL, skillTier, tierOpen, respec, respecRefund, spentPoints, equip, unequip, repairCost, refreshShop, save, BAG_SIZE, sellPrice, canEquip } from './state.js';
+import { itemIcon, skillIcon, ART } from './tex.js';
+import { G } from './game.js';
+import { toggleSound, soundOn, sfx } from './audio.js';
+
+const $ = (s, r = document) => r.querySelector(s);
+const esc = (v) => String(v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+let modal = null, pendingLevelUps = 0, selected = null, slotPick = null;
+let shopTab = 'buy';
+let sellKeep = { 3: true, 4: true, 5: true }; // какие грейды не продавать «всем»
+
+export function initUI() {
+  const hud = $('#hud');
+  hud.innerHTML = `
+    <div class="orb hp"><i class="neck"></i><div class="liq"><div class="fill"><i class="wave"></i><i class="b b1"></i><i class="b b2"></i><i class="b b3"></i><i class="b b4"></i><i class="b b5"></i><i class="b b6"></i></div></div><div class="glass"></div><i class="ring"></i><span class="val"></span><b class="pot" title="Зелья лечения"></b></div>
+    <div class="mid">
+      <div class="xp"><i></i><span></span></div><b class="lvlb" title="Уровень героя"></b>
+      <div class="bar">${[0, 1, 2, 3, 4].map((i) => `<button class="slot" data-slot="${i}"><img alt=""><i class="cd"></i><em>${i + 1}</em></button>`).join('')}</div>
+      <div class="btns">
+        <button id="b-inv" class="ib" title="Сумка (I)" aria-label="Сумка"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M11 10c0-4 2-6 5-6s5 2 5 6" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M6 12h20l-2 15H8z" fill="currentColor" opacity=".9"/><path d="M6 12h20" stroke="#2a1a0a" stroke-width="1.5"/><rect x="13" y="16" width="6" height="5" rx="1" fill="#2a1a0a"/></svg></button>
+        <button id="b-sk" class="ib" title="Навыки (K)" aria-label="Навыки"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="9" r="4" fill="currentColor"/><circle cx="8" cy="23" r="4" fill="currentColor"/><circle cx="24" cy="23" r="4" fill="currentColor"/><path d="M16 13v4M16 17l-6 3M16 17l6 3" stroke="currentColor" stroke-width="2.4" fill="none"/></svg></button>
+        <button id="b-plus" class="plus" title="Есть очки навыков" hidden>+</button>
+        <button id="b-snd" class="ib" title="Звук и музыка" aria-label="Звук и музыка"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M12 22V8l13-3v14" fill="none" stroke="currentColor" stroke-width="2.6"/><ellipse cx="9" cy="22" rx="4" ry="3.2" fill="currentColor"/><ellipse cx="22" cy="19" rx="4" ry="3.2" fill="currentColor"/></svg></button>
+        <button id="b-tp" class="ib" title="Портал в деревню (T)" aria-label="Портал в деревню"><svg viewBox="0 0 32 32" aria-hidden="true"><ellipse cx="16" cy="25" rx="11" ry="3.5" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M10 25V12a6 6 0 0 1 12 0v13" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M16 8v12M12 14h8" stroke="currentColor" stroke-width="2"/></svg></button>
+        <button id="b-chat" class="ib" title="Чат (Enter)" aria-label="Чат"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M5 7h22v14H14l-6 5v-5H5z" fill="currentColor"/><path d="M10 12h12M10 16h8" stroke="#2a1a0a" stroke-width="2"/></svg></button>
+      </div>
+    </div>
+    <div class="orb mp"><i class="neck"></i><div class="liq"><div class="fill"><i class="wave"></i><i class="b b1"></i><i class="b b2"></i><i class="b b3"></i><i class="b b4"></i><i class="b b5"></i><i class="b b6"></i></div></div><div class="glass"></div><i class="ring"></i><span class="val"></span><b class="pot" title="Зелья маны"></b></div>`;
+  $('#b-inv').onclick = () => openInventory();
+  $('#b-sk').onclick = () => openSkills();
+  $('#b-plus').onclick = () => openSkills();
+  const snd = $('#b-snd'); snd.classList.toggle('off', !soundOn()); snd.onclick = () => snd.classList.toggle('off', !toggleSound());
+  hud.querySelectorAll('.slot').forEach((b) => (b.onclick = () => openSkills()));
+  $('#prompt').onclick = () => G.scene?.tryInteract();
+  $('#b-chat').onclick = () => openChat();
+  $('#b-tp').onclick = () => G.scene?.townPortal();
+  initChat();
+  addEventListener('keydown', (e) => {
+    if (e.target?.tagName === 'INPUT') return;
+    if (e.key === 'Enter' && !modal && G.scene && $('#title').hidden) { e.preventDefault(); return openChat(); }
+    if (e.key === 'Escape') return close();
+    if (!G.scene || !$('#title').hidden) return;
+    const k = e.key.toLowerCase();
+    if (k === 'i' || k === 'ш') modal === 'inv' ? close() : openInventory();
+    if (k === 'k' || k === 'л') modal === 'skills' ? close() : openSkills();
+  });
+  bus.on('hud', renderHud);
+  bus.on('levelup', () => { if (learnedSkills().length < 5 && !H.s.freeLearn) { pendingLevelUps++; if (!modal) showLevelUp(); } });
+  bus.on('dialog', openDialog);
+  bus.on('shop', () => { shopTab = 'buy'; selected = null; openShop(); });
+  bus.on('smith', () => openSmith());
+  bus.on('waypoint', () => openWaypoint());
+  bus.on('toast', toast);
+  bus.on('death', showDeath);
+  bus.on('victory', showVictory);
+  bus.on('boss', (e) => { const b = $('#boss'); b.hidden = !e; if (e) { G.bossRef = e; b.querySelector('span').textContent = e.def.name; } });
+  bus.on('bag', () => { if (modal === 'inv') openInventory(); });
+  bus.on('gear', () => { if (modal === 'inv') openInventory(); });
+}
+
+const sdef = (id) => skillDefOf(id);
+
+// ---------- HUD ----------
+function renderHud(d) {
+  const set = (sel, frac, txt) => { const o = $(sel); o.querySelector('.fill').style.height = `${Math.max(0, Math.min(1, frac)) * 100}%`; o.querySelector('.val').textContent = txt; };
+  set('.orb.hp', d.hp / d.maxHp, `${Math.ceil(d.hp)} / ${d.maxHp}`);
+  set('.orb.mp', d.mana / d.maxMana, `${Math.floor(d.mana)} / ${d.maxMana}`);
+  $('.orb.hp .pot').textContent = d.potions.hp;
+  $('.orb.mp .pot').textContent = d.potions.mana;
+  $('.xp i').style.width = `${(d.xp / d.need) * 100}%`;
+  $('.xp span').textContent = `${d.xp} / ${d.need}`;
+  $('.lvlb').textContent = d.level;
+  document.querySelectorAll('#hud .slot').forEach((b, i) => {
+    const c = d.cds[i], im = b.querySelector('img');
+    if (!c) { im.removeAttribute('src'); b.classList.add('empty'); b.querySelector('.cd').style.height = '0'; return; }
+    b.classList.remove('empty');
+    const src = skillIcon(c.id, sdef(c.id).color);
+    if (im.getAttribute('src') !== src) im.src = src;
+    b.querySelector('.cd').style.height = `${(c.left / c.cd) * 100}%`;
+    b.classList.toggle('nomana', c.nomana);
+    b.title = sdef(c.id).name;
+  });
+  $('#b-plus').hidden = !(d.points > 0);
+  $('#top .zone').textContent = d.diff ? `${d.zone} · ${d.diff}` : d.zone;
+  $('#top .gold').textContent = `${d.gold} зол.`;
+  $('#top .buffs').textContent = [d.buff ? 'Усиление' : '', d.guard ? 'Щит' : '', d.minions ? `Скелеты: ${d.minions}` : ''].filter(Boolean).join(' · ');
+  const p = $('#prompt');
+  if (d.prompt && !modal) { p.hidden = false; p.textContent = `↑  ${d.prompt}`; } else p.hidden = true;
+  const b = $('#boss');
+  if (!b.hidden && G.bossRef) b.querySelector('i').style.width = `${Math.max(0, G.bossRef.hp / G.bossRef.maxHp) * 100}%`;
+}
+
+// ---------- окна ----------
+function open(name, html, cls = '') {
+  if (!modal) sfx.ui();
+  modal = name; G.paused = true;
+  const m = $('#modal');
+  m.hidden = false; m.className = cls;
+  m.innerHTML = `<div class="panel">${html}</div>`;
+  m.querySelectorAll('[data-close]').forEach((b) => (b.onclick = close));
+  return m;
+}
+export function close() {
+  if (['levelup', 'death', 'classes', 'victory'].includes(modal)) return;
+  modal = null; selected = null; slotPick = null;
+  $('#modal').hidden = true;
+  G.scene?.cameras.main.setFollowOffset(-60, 0);
+  G.paused = false;
+  save();
+  if (pendingLevelUps > 0 && learnedSkills().length < 5 && !H.s.freeLearn) showLevelUp();
+}
+function forceClose() { modal = null; $('#modal').hidden = true; G.paused = false; }
+function toast(text) {
+  const t = document.createElement('div');
+  t.className = 'toast'; t.textContent = text;
+  const box = $('#toasts');
+  while (box.children.length > 2) box.firstChild.remove();
+  box.appendChild(t);
+  setTimeout(() => t.classList.add('out'), 3200);
+  setTimeout(() => t.remove(), 3800);
+}
+
+// ---------- выбор класса ----------
+export function showClassSelect(onPick) {
+  let cur = 'barbarian';
+  let name = player.name || '';
+  let auto = !name;
+  const draw = () => {
+    if (auto) name = randomName(cur);
+    const C = CLASSES[cur];
+    const portrait = (id) => ART()[`hero_${id}`] ? `<img src="${ART()[`hero_${id}`]}" alt="">` : `<span class="glyph">${CLASSES[id].name[0]}</span>`;
+    const m = open('classes', `
+      <h2>Выберите героя</h2>
+      <div class="namebox"><label for="hname">Имя</label><input id="hname" maxlength="24" autocomplete="off" spellcheck="false"><button id="rname" title="Придумать имя" aria-label="Придумать имя">🎲</button></div>
+      <div class="classes">${CLASS_IDS.map((id) => `<button class="cl ${id === cur ? 'on' : ''}" data-c="${id}">${portrait(id)}<b>${CLASSES[id].name}</b></button>`).join('')}</div>
+      <div class="cdesc">
+        <div><h3>${C.name}</h3><p>${C.desc}</p>
+          <p class="cst">Здоровье <b>${C.hp}</b> · Мана <b>${C.mana}</b> · Оружие: ${C.weapons.map((w) => ({ axe: 'топоры', sword: 'мечи', mace: 'булавы', bow: 'луки', spear: 'копья', staff: 'посохи', wand: 'жезлы', dagger: 'кинжалы' }[w])).join(', ')}${C.shield ? ', щит' : ''}</p></div>
+        <div class="cskills">${Object.entries(C.skills).map(([id, s]) => `<span title="${esc(s.desc)}"><img src="${skillIcon(id, s.color)}" alt="">${s.name}</span>`).join('')}</div>
+      </div>
+      <footer><span class="hint">Первый навык — «${C.skills[C.start].name}». Остальные откроются с уровнями.</span><button id="go">Начать путь</button></footer>`, 'wide center');
+    const inp = $('#hname', m); inp.value = name;
+    inp.oninput = () => { name = inp.value; auto = false; };
+    $('#rname', m).onclick = () => { auto = true; draw(); };
+    m.querySelectorAll('.cl').forEach((b) => (b.onclick = () => { cur = b.dataset.c; draw(); }));
+    $('#go', m).onclick = () => { const nm = cleanName(name) || randomName(cur); savePlayer({ name: nm }); forceClose(); onPick(cur, nm); };
+  };
+  draw();
+}
+
+// ---------- повышение уровня ----------
+function showLevelUp() {
+  const avail = skillIds().filter((id) => H.s.skills[id].r === 0 && tierOpen(skillTier(id)));
+  if (!avail.length) { pendingLevelUps = 0; return; }
+  const pick2 = avail.sort(() => Math.random() - 0.5).slice(0, 2);
+  const m = open('levelup', `
+    <h2>Новый уровень</h2>
+    <p class="sub">Выберите навык. Он встанет на панель и будет срабатывать сам, когда враг окажется в зоне досягаемости.</p>
+    <div class="choices">${pick2.map((id) => `
+      <button class="choice" data-id="${id}"><img src="${skillIcon(id, sdef(id).color)}" alt=""><b>${sdef(id).name}</b><span>${sdef(id).desc}</span><small>${statLine(id, { r: 1, e: [0, 0, 0] })}</small></button>`).join('')}</div>`, 'center');
+  m.querySelectorAll('.choice').forEach((b) => (b.onclick = () => {
+    const id = b.dataset.id;
+    H.s.skills[id].r = 1;
+    const i = H.s.bar.indexOf(null);
+    if (i >= 0) H.s.bar[i] = id;
+    pendingLevelUps--;
+    forceClose();
+    toast(`Новый навык: ${sdef(id).name}`);
+    if (pendingLevelUps > 0 && learnedSkills().length < 5 && !H.s.freeLearn) showLevelUp();
+    save();
+  }));
+}
+
+function statLine(id, k) {
+  const s = sdef(id).stats(Math.max(1, k.r), k.e);
+  const parts = [];
+  if (s.mult) parts.push(`урон ×${s.mult.toFixed(2)}`);
+  if (s.buff) parts.push(`+${Math.round(s.buff * 100)}% урона, ${s.dur} с`);
+  if (s.absorb) parts.push(`щит ${Math.round(s.absorb * 100)}% здоровья`);
+  if (s.heal && !s.absorb) parts.push(`лечение ${Math.round(s.heal * 100)}%`);
+  if (s.vuln) parts.push(`уязвимость +${Math.round(s.vuln * 100)}%`);
+  if (s.max) parts.push(`скелетов до ${s.max}`);
+  if (s.range < 5000) parts.push(`дальность ${Math.round(s.range)}`);
+  parts.push(`перезарядка ${s.cd.toFixed(1)} с`);
+  if (s.mana) parts.push(`мана ${s.mana}`);
+  return parts.join(' · ');
+}
+
+// ---------- дерево навыков ----------
+let respecArm = false, skSel = null;
+const ROMAN = ['I', 'II', 'III', 'IV'];
+const perkText = (t) => t.replace(/ за ранг/g, ' (×2)');
+export function openSkills() {
+  const s = H.s, learned = learnedSkills().length;
+  const ids = skillIds();
+  const canLearn = (id) => !s.skills[id].r && tierOpen(skillTier(id)) && (learned >= 5 || s.freeLearn) && s.points > 0;
+  const node = (id) => {
+    const k = s.skills[id], d = sdef(id), open = tierOpen(skillTier(id));
+    const st = k.r ? 'taken' : canLearn(id) ? 'open' : 'locked';
+    const ext = (i) => {
+      const es = extState(id, i), can = es === 'open' && s.points > 0;
+      return `<button class="pk ${es} ${can ? 'can' : ''} ${skSel?.id === id && skSel.n === i ? 'sel' : ''}" data-pk="${id}:${i}" title="${esc(d.exts[i][0])}"><i></i></button>`;
+    };
+    return `<div class="srow2 ${open ? '' : 'shut'}">
+      <button class="sn ${st} ${skSel?.id === id && skSel.n === 's' ? 'sel' : ''}" data-sn="${id}" title="${esc(d.name)}"><img src="${skillIcon(id, d.color)}" alt=""><em>${k.r ? `${k.r}/${MAX_RANK}` : ''}</em>${s.bar.includes(id) ? '<u>' + (s.bar.indexOf(id) + 1) + '</u>' : ''}</button>
+      <span class="ln a"></span>${ext(0)}<span class="fork"><span class="ln b"></span><span class="ln c"></span></span>
+      <span class="pair">${ext(1)}${ext(2)}</span>
+      <b class="snm">${esc(d.name)}</b>
+    </div>`;
+  };
+  const tiers = [0, 1, 2, 3].map((t) => `<section class="tier ${tierOpen(t) ? '' : 'shut'}">
+      <h4><span>Круг ${ROMAN[t]}</span><small>${tierOpen(t) ? 'открыт' : `откроется на ${TIER_LVL[t]} ур.`}</small></h4>
+      ${ids.slice(t * 2, t * 2 + 2).map(node).join('')}</section>`).join('');
+  const info = () => {
+    if (!skSel) return `<p class="hint">Нажмите на навык или перк. Перки: сначала «Усиление» (со 2-го ранга навыка), затем одна из двух ветвей — вторая закроется.</p>`;
+    const { id, n } = skSel, k = s.skills[id], d = sdef(id);
+    if (n === 's') {
+      const tOpen = tierOpen(skillTier(id));
+      let act = '';
+      if (!k.r) act = canLearn(id) ? '<button data-do="learn">Изучить · 1 очко</button>' : `<span class="why">${!tOpen ? `Круг откроется на ${TIER_LVL[skillTier(id)]} ур.` : learned < 5 && !s.freeLearn ? 'Изучается при выборе на новом уровне' : 'Нужно очко навыков'}</span>`;
+      else {
+        act = `<button data-do="rank" ${canRank(id) ? '' : 'disabled'}>Ранг ${k.r}/${MAX_RANK}${k.r < MAX_RANK ? ' · +1' : ''}</button>`;
+        act += `<span class="put">На панель: ${s.bar.map((b, i) => `<button class="bs ${b === id ? 'on' : ''}" data-put="${i}">${i + 1}</button>`).join('')}</span>`;
+      }
+      return `<div class="si"><img src="${skillIcon(id, d.color)}" alt=""><div><b>${esc(d.name)}</b><span>${esc(d.desc)}</span><small>${k.r ? statLine(id, k) : statLine(id, { r: 1, e: [0, 0, 0] })}</small></div><div class="acts">${act}</div></div>`;
+    }
+    const es = extState(id, n), [nm, t] = d.exts[n];
+    const why = { taken: '<span class="ok">Взято</span>', barred: '<span class="why">Закрыто: выбрана другая ветвь</span>', locked: `<span class="why">${!k.r ? 'Сначала изучите навык' : n === 0 ? 'Нужен 2-й ранг навыка' : 'Сначала возьмите «Усиление»'}</span>` }[es]
+      || `<button data-do="perk" ${s.points > 0 ? '' : 'disabled'}>Взять · 1 очко</button>`;
+    return `<div class="si"><span class="pkbig ${es}"><i></i></span><div><b>${n === 0 ? 'Усиление' : `Ветвь ${n === 1 ? 'А' : 'Б'}`}: ${esc(nm)}</b><span>${esc(perkText(t))}</span><small>${esc(d.name)}${n > 0 ? ' · взять можно только одну ветвь' : ''}</small></div><div class="acts">${why}</div></div>`;
+  };
+  const html = `
+    <header><h2>Навыки · ${CLASSES[s.cls].name}</h2><span class="pts">Очки: <b>${s.points}</b></span><button data-close class="x" aria-label="Закрыть">✕</button></header>
+    <div class="d4tree">${tiers}</div>
+    <div class="skinfo">${info()}</div>
+    <footer><button class="ghost danger" id="respec" ${respecRefund() ? '' : 'disabled'}>${respecArm ? `Точно сбросить? Вернётся ${respecRefund()} очк.` : `Сбросить все навыки (${respecRefund()} очк.)`}</button><button data-close>Готово</button></footer>`;
+  const keep = modal === 'skills' ? document.querySelector('#modal .d4tree')?.scrollTop || 0 : 0;
+  const m = open('skills', html, 'wide skillsm');
+  $('.d4tree', m).scrollTop = keep;
+  m.querySelectorAll('[data-sn]').forEach((b) => (b.onclick = () => { skSel = { id: b.dataset.sn, n: 's' }; openSkills(); }));
+  m.querySelectorAll('[data-pk]').forEach((b) => (b.onclick = () => { const [id, i] = b.dataset.pk.split(':'); skSel = { id, n: +i }; openSkills(); }));
+  const act = (sel, fn) => { const b = $(sel, m); if (b) b.onclick = () => { fn(); save(); openSkills(); }; };
+  act('[data-do="learn"]', () => { const id = skSel.id, k = s.skills[id]; if (!canLearn(id)) return; k.r = 1; k.bought = true; s.points--; const i = s.bar.indexOf(null); if (i >= 0) s.bar[i] = id; });
+  act('[data-do="rank"]', () => { const id = skSel.id; if (canRank(id)) { s.skills[id].r++; s.points--; } });
+  act('[data-do="perk"]', () => { const { id, n } = skSel; if (canExt(id, n)) { s.skills[id].e[n] = PERK; s.points--; } });
+  m.querySelectorAll('[data-put]').forEach((b) => (b.onclick = () => { const id = skSel.id, i = +b.dataset.put, j = s.bar.indexOf(id); if (j >= 0) s.bar[j] = s.bar[i]; s.bar[i] = id; save(); openSkills(); }));
+  $('#respec', m).onclick = () => {
+    if (!respecArm) { respecArm = true; openSkills(); setTimeout(() => { if (respecArm) { respecArm = false; if (modal === 'skills') openSkills(); } }, 4000); return; }
+    respecArm = false; skSel = null; respec(); bus.emit('respec'); save(); toast('Навыки сброшены. Вложите очки, чтобы изучить их заново.'); openSkills();
+  };
+}
+const pips = (n, max) => Array.from({ length: max }, (_, i) => `<i class="${i < n ? 'on' : ''}"></i>`).join('');
+function uniqueFor(id) {
+  for (const sl of SLOTS) { const it = H.s.equip[sl]; const u = it?.uid && UNIQUE_BY_ID[it.uid]; if (u && it.dur > 0 && u.eff && JSON.stringify(u.mod.toString()).includes(`'${id}'`)) return `${u.name}: ${u.eff}`; }
+  return '';
+}
+
+// ---------- предметы ----------
+function affixLines(it) {
+  const out = Object.entries(it.imp || {}).map(([k, v]) => `<p class="imp">${AFFIX[k].t(v)} <i>(${STYLE_NAMES[it.style]})</i></p>`);
+  out.push(...Object.entries(it.aff || {}).map(([k, v]) => `<p class="aff">${AFFIX[k].t(v)}</p>`));
+  const E = it.epoch && EPOCH_BY_ID[it.epoch];
+  if (E) out.push(`<p class="eeff">✦ ${esc(E.eff)}</p>`);
+  const u = it.uid && UNIQUE_BY_ID[it.uid];
+  if (u) out.push(`<p class="ueff">★ ${esc(u.eff)}${u.cls && u.cls !== H.s.cls ? ` <i>(для класса ${CLASSES[u.cls].name})</i>` : ''}</p>`);
+  return out.join('');
+}
+function itemCard(it, actions = '') {
+  const R = RARITY[it.rarity], broken = it.dur <= 0;
+  return `<div class="card r${it.rarity}">
+    <div class="ct"><img src="${itemIcon(it)}" alt=""><div><b style="color:${R.color}">${esc(it.name)}</b><span>${R.name} · ${it.style ? STYLE_NAMES[it.style] : SLOT_NAMES[it.slot]} · ур. ${it.ilvl}</span></div></div>
+    <p>${it.slot === 'weapon' ? `Урон: <b>${it.min}–${it.max}</b>` : `Броня: <b>${it.armor}</b>`}</p>
+    ${affixLines(it)}
+    <p class="${broken ? 'bad' : 'dim'}">Прочность: ${it.dur} / ${it.maxDur}${broken ? ' — сломан, не действует' : ''}</p>
+    ${!canEquip(it) ? `<p class="bad">${CLASSES[H.s.cls].name} не носит щит</p>` : cmp(it)}
+    <div class="acts">${actions}</div></div>`;
+}
+function cmp(it) {
+  const cur = H.s.equip[it.slot];
+  if (!cur || cur === it) return '';
+  const d = itemPower(it) - itemPower(cur);
+  if (Math.abs(d) < 0.5) return '<p class="cmp">Как надетый предмет</p>';
+  return `<p class="cmp ${d > 0 ? 'good' : 'bad'}">${d > 0 ? '▲' : '▼'} ${Math.abs(d).toFixed(1)} к надетому</p>`;
+}
+const cell = (it, attrs) => it
+  ? `<button class="cell r${it.rarity} ${it.dur <= 0 ? 'broken' : ''}" ${attrs}><img src="${itemIcon(it)}" alt="${esc(it.name)}"></button>`
+  : `<div class="cell empty"></div>`;
+
+let invPortrait = null, lastTap = null;
+export function openInventory() {
+  const s = H.s, st = stats();
+  const hasShield = CLASSES[s.cls].shield;
+  const slot = (sl) => `<div class="eq e-${sl}"><label>${SLOT_NAMES[sl]}</label>${s.equip[sl] ? cell(s.equip[sl], `data-eq="${sl}"`) : '<div class="cell empty"></div>'}</div>`;
+  const html = `
+    <header><h2>Снаряжение</h2><span class="pts">${s.gold} зол.</span><button data-close class="x" aria-label="Закрыть">✕</button></header>
+    <div class="inv3">
+      <div class="doll2">
+        ${slot('helm')}${slot('weapon')}${slot('chest')}${slot('gloves')}${hasShield ? slot('shield') : '<div class="eq e-shield"></div>'}${slot('boots')}
+        <div class="fig">${invPortrait ? `<img src="${invPortrait}" alt="Герой">` : ''}</div>
+        <div class="st2">
+          <span>❤ <b>${st.maxHp}</b></span><span>✦ <b>${st.maxMana}</b></span><span>⚔ <b>${st.min}–${st.max}</b></span><span>⛨ <b>${st.armor}</b></span><span>Крит <b>${Math.round(st.crit * 100)}%</b></span>${st.dmgMul > 1 ? `<span>Урон <b>+${Math.round((st.dmgMul - 1) * 100)}%</b></span>` : ''}${st.cdr ? `<span>Перезар. <b>−${Math.round(st.cdr * 100)}%</b></span>` : ''}
+          <span class="pages">Записки: ${s.pages.length}/${SECRETS.length}${s.pages.length ? ' · <button class="link" id="readp">читать</button>' : ''}</span>
+        </div>
+      </div>
+      <div class="bagbox"><div class="bagh">Сумка <small>${s.bag.length}/${BAG_SIZE} · двойное нажатие — надеть или снять</small></div><div class="bag">${Array.from({ length: BAG_SIZE }, (_, i) => cell(s.bag[i], `data-bag="${i}"`)).join('')}</div></div>
+      <div id="detail">${selected ? detailHtml() : '<p class="hint">Нажмите на предмет, чтобы увидеть свойства. Двойное нажатие надевает вещь из сумки или снимает надетую.</p>'}</div>
+    </div>`;
+  const prevScroll = modal === 'inv' ? $('#modal .bagbox')?.scrollTop || 0 : 0;
+  const m = open('inv', html, 'wide dock invm');
+  $('.bagbox', m).scrollTop = prevScroll;
+  G.scene?.heroPortrait((src) => { if (!src) return; invPortrait = src; const f = $('#modal .fig'); if (f && modal === 'inv') f.innerHTML = `<img src="${src}" alt="Герой">`; });
+  const cam = G.scene?.cameras.main;
+  if (cam && innerWidth >= 1000 && innerWidth / innerHeight >= 4 / 3) cam.setFollowOffset(-G.scene.scale.width * 0.27, 0);
+  const pickCell = (b, sel) => {
+    const now = performance.now();
+    // двойное нажатие: из сумки — надеть, надетое — снять
+    if (lastTap && lastTap.it === sel.it && now - lastTap.t < 380) {
+      lastTap = null; selected = null;
+      if (sel.where === 'bag') { if (canEquip(sel.it)) { equip(sel.it); sfx.item?.(1); } else toast(`${CLASSES[s.cls].name} не носит щит`); }
+      else unequip(sel.it.slot);
+      return openInventory();
+    }
+    lastTap = { it: sel.it, t: now };
+    selected = sel;
+    m.querySelectorAll('.cell.sel').forEach((c) => c.classList.remove('sel'));
+    b.classList.add('sel');
+    const d = $('#detail', m); d.innerHTML = detailHtml(); d.scrollTop = 0;
+    wireDetail(m, openInventory);
+  };
+  m.querySelectorAll('[data-bag]').forEach((b) => (b.onclick = () => pickCell(b, { it: s.bag[+b.dataset.bag], where: 'bag' })));
+  m.querySelectorAll('[data-eq]').forEach((b) => (b.onclick = () => pickCell(b, { it: s.equip[b.dataset.eq], where: 'eq' })));
+  if (selected) m.querySelectorAll('[data-bag],[data-eq]').forEach((b) => { const it = b.dataset.bag ? s.bag[+b.dataset.bag] : s.equip[b.dataset.eq]; if (it === selected.it) b.classList.add('sel'); });
+  const rp = $('#readp', m); if (rp) rp.onclick = () => openDialog({ name: 'Записки стража', lines: s.pages.map((id) => SECRETS.find((x) => x.id === id).page), page: true });
+  wireDetail(m, openInventory);
+}
+function detailHtml() {
+  const { it, where } = selected;
+  if (where === 'eq') return itemCard(it, `<button data-act="unequip">Снять</button>`);
+  return itemCard(it, `${canEquip(it) ? '<button data-act="equip">Надеть</button>' : ''}<button class="ghost" data-act="drop">Выбросить</button>`);
+}
+function wireDetail(m, reopen) {
+  m.querySelectorAll('[data-act]').forEach((b) => (b.onclick = () => {
+    const { it } = selected, s = H.s, act = b.dataset.act;
+    if (act === 'equip') { equip(it); selected = null; }
+    if (act === 'unequip') { unequip(it.slot); selected = null; }
+    if (act === 'drop') { s.bag.splice(s.bag.indexOf(it), 1); selected = null; }
+    reopen();
+  }));
+}
+
+// ---------- торговец: вкладки «Купить» и «Продать» ----------
+export function openShop() {
+  const s = H.s;
+  if (!s.shop?.length) refreshShop(s.shopAt);
+  const vi = Math.max(0, s.shopAt);
+  const name = ['Торговец Бран', 'Купчиха Рута', 'Меняла Дорн', 'Караванщик Сайф', 'Скупщик Мор'][vi];
+  const pot = (k, label) => `<button class="potbuy" data-pot="${k}" ${s.gold >= 20 && s.potions[k] < 10 ? '' : 'disabled'}><span class="pd ${k}"></span>${label} <small>${s.potions[k]}/10</small><b>20 зол.</b></button>`;
+  const sellable = s.bag.filter((it) => !sellKeep[it.rarity]);
+  const sellSum = sellable.reduce((a, it) => a + sellPrice(it), 0);
+  const body = shopTab === 'buy' ? `
+      <div class="shoplist">${s.shop.map((it, i) => `
+        <button class="srow r${it.rarity} ${selected?.it === it ? 'on' : ''}" data-shop="${i}"><img src="${itemIcon(it)}" alt=""><span><b style="color:${RARITY[it.rarity].color}">${esc(it.name)}</b><small>${SLOT_NAMES[it.slot]} · ${it.slot === 'weapon' ? `урон ${it.min}–${it.max}` : `броня ${it.armor}`}${Object.keys(it.aff || {}).length ? ' · ★' : ''}</small></span><em class="${s.gold >= it.price ? '' : 'bad'}">${it.price} зол.</em></button>`).join('') || '<p class="hint">Всё распродано. Загляните после следующего похода.</p>'}</div>
+      <div class="pots">${pot('hp', 'Зелье лечения')}${pot('mana', 'Зелье маны')}</div>`
+    : `
+      <div class="sellbar">
+        <span>Не продавать «всё»:</span>
+        ${RARITY.map((R) => `<label class="chip" style="--c:${R.color}"><input type="checkbox" data-keep="${R.id}" ${sellKeep[R.id] ? 'checked' : ''}>${R.name}</label>`).join('')}
+        <button id="sellall" ${sellable.length ? '' : 'disabled'}>Продать всё · ${sellable.length} шт. · ${sellSum} зол.</button>
+      </div>
+      <div class="shoplist">${s.bag.map((it, i) => `
+        <div class="srow r${it.rarity} ${selected?.it === it ? 'on' : ''}"><button class="sinfo" data-bag="${i}"><img src="${itemIcon(it)}" alt=""><span><b style="color:${RARITY[it.rarity].color}">${esc(it.name)}</b><small>${SLOT_NAMES[it.slot]} · ${it.slot === 'weapon' ? `урон ${it.min}–${it.max}` : `броня ${it.armor}`}${it.dur <= 0 ? ' · сломан' : ''}</small></span></button><button class="sell" data-sell="${i}">Продать · ${sellPrice(it)}</button></div>`).join('') || '<p class="hint">Сумка пуста.</p>'}</div>`;
+  const html = `
+    <header><h2>${esc(name)}</h2><span class="pts">${s.gold} зол.</span><button data-close class="x" aria-label="Закрыть">✕</button></header>
+    <div class="tabs"><button class="${shopTab === 'buy' ? 'on' : ''}" data-tab="buy">Купить</button><button class="${shopTab === 'sell' ? 'on' : ''}" data-tab="sell">Продать <small>${s.bag.length}</small></button></div>
+    <div class="shopgrid"><div>${body}</div><div id="detail">${selected ? shopDetail() : '<p class="hint">Нажмите на вещь, чтобы сравнить её с надетой.</p>'}</div></div>`;
+  const m = open('shop', html, 'wide');
+  m.querySelectorAll('[data-tab]').forEach((b) => (b.onclick = () => { shopTab = b.dataset.tab; selected = null; openShop(); }));
+  m.querySelectorAll('[data-shop]').forEach((b) => (b.onclick = () => { selected = { it: s.shop[+b.dataset.shop], where: 'shop' }; openShop(); }));
+  m.querySelectorAll('[data-bag]').forEach((b) => (b.onclick = () => { selected = { it: s.bag[+b.dataset.bag], where: 'bag' }; openShop(); }));
+  m.querySelectorAll('[data-sell]').forEach((b) => (b.onclick = () => { const it = s.bag[+b.dataset.sell]; sell(it); openShop(); }));
+  m.querySelectorAll('[data-pot]').forEach((b) => (b.onclick = () => { s.gold -= 20; s.potions[b.dataset.pot]++; openShop(); }));
+  m.querySelectorAll('[data-keep]').forEach((b) => (b.onchange = () => { sellKeep[b.dataset.keep] = b.checked; openShop(); }));
+  const sa = $('#sellall', m);
+  if (sa) sa.onclick = () => { const n = sellable.length; sellable.forEach(sell); toast(`Продано ${n} вещей за ${sellSum} зол.`); selected = null; openShop(); };
+  m.querySelectorAll('[data-act]').forEach((b) => (b.onclick = () => {
+    const { it } = selected, act = b.dataset.act;
+    if (act === 'buy') { if (s.bag.length >= BAG_SIZE) return toast('Сумка полна.'); s.gold -= it.price; s.shop.splice(s.shop.indexOf(it), 1); delete it.price; s.bag.push(it); selected = { it, where: 'bag' }; }
+    if (act === 'sell') { sell(it); selected = null; }
+    if (act === 'equip') { equip(it); selected = null; }
+    openShop();
+  }));
+}
+function sell(it) { const s = H.s; const i = s.bag.indexOf(it); if (i < 0) return; s.bag.splice(i, 1); s.gold += sellPrice(it); }
+function shopDetail() {
+  const { it, where } = selected;
+  if (where === 'shop') return itemCard(it, `<button data-act="buy" ${H.s.gold >= it.price ? '' : 'disabled'}>Купить за ${it.price} зол.</button>`);
+  return itemCard(it, `${canEquip(it) ? '<button data-act="equip">Надеть</button>' : ''}<button data-act="sell">Продать за ${sellPrice(it)} зол.</button>`);
+}
+
+// ---------- кузнец ----------
+export function openSmith() {
+  const s = H.s;
+  const items = [...SLOTS.map((sl) => s.equip[sl]).filter(Boolean), ...s.bag].filter((it) => it.dur < it.maxDur);
+  const total = items.reduce((a, it) => a + repairCost(it), 0);
+  const vi = biomeIdx();
+  const html = `
+    <header><h2>${['Кузнец Тордвин', 'Кузнец Яков', 'Кузнец Брок', 'Кузнец Огнеслав', 'Кузнец Безымянный'][vi]}</h2><span class="pts">${s.gold} зол.</span><button data-close class="x" aria-label="Закрыть">✕</button></header>
+    <p class="sub">«Сломал — неси. Потерял — не неси».</p>
+    ${items.length ? `<div class="rep">${items.map((it, i) => `
+      <div class="reprow r${it.rarity}"><img src="${itemIcon(it)}" alt=""><div><b style="color:${RARITY[it.rarity].color}">${esc(it.name)}</b><span class="durbar"><i style="width:${(it.dur / it.maxDur) * 100}%"></i></span><small>${it.dur} / ${it.maxDur}</small></div>
+      <button data-rep="${i}" ${s.gold >= repairCost(it) ? '' : 'disabled'}>Починить · ${repairCost(it)}</button></div>`).join('')}</div>
+      <footer><span></span><button id="repall" ${s.gold >= total ? '' : 'disabled'}>Починить всё · ${total} зол.</button></footer>`
+    : '<p class="hint">Всё снаряжение целое. Кузнец разочарованно откладывает молот.</p>'}`;
+  const m = open('smith', html);
+  m.querySelectorAll('[data-rep]').forEach((b) => (b.onclick = () => { const it = items[+b.dataset.rep]; s.gold -= repairCost(it); it.dur = it.maxDur; bus.emit('gear'); openSmith(); }));
+  const all = $('#repall', m);
+  if (all) all.onclick = () => { items.forEach((it) => { s.gold -= repairCost(it); it.dur = it.maxDur; }); bus.emit('gear'); openSmith(); };
+}
+const biomeIdx = () => Math.max(0, Math.min(4, Math.floor((G.scene?.hero.x || 0) / 9000)));
+
+// ---------- путевые камни ----------
+function openWaypoint() {
+  const s = H.s, here = biomeIdx();
+  const m = open('wp', `
+    <header><h2>Путевой камень</h2><button data-close class="x" aria-label="Закрыть">✕</button></header>
+    <p class="sub">Руны вспыхивают под ладонью. Камень помнит деревни, где вы уже были.</p>
+    <div class="wps">${BIOMES.map((B, i) => `<button class="wp ${i === here ? 'on' : ''}" data-wp="${i}" ${s.visited.includes(i) && i !== here ? '' : 'disabled'}><b>${B.village}</b><small>${s.visited.includes(i) ? (i === here ? 'Вы здесь' : `Край: ${B.name}`) : 'Ещё не открыта'}</small></button>`).join('')}</div>`);
+  m.querySelectorAll('[data-wp]').forEach((b) => (b.onclick = () => { forceClose(); G.scene.travel(+b.dataset.wp); }));
+}
+
+// ---------- диалог / записки ----------
+function openDialog({ name, lines, page, then }) {
+  let i = 0;
+  const draw = () => {
+    const m = open('dialog', `
+      <header><h2>${esc(name)}</h2><button data-close class="x" aria-label="Закрыть">✕</button></header>
+      <div class="line ${page && /Записки|страница/.test(lines[i]) ? 'parch' : ''}">${esc(lines[i]).split('\n').map((t) => `<p>${t}</p>`).join('')}</div>
+      <footer><span class="page">${i + 1} / ${lines.length}</span><button id="next">${i < lines.length - 1 ? 'Далее' : 'Закрыть'}</button></footer>`, 'dialog');
+    $('#next', m).onclick = () => { if (i < lines.length - 1) { i++; draw(); } else { close(); then?.(); } };
+  };
+  draw();
+}
+
+// ---------- путь пройден: выбор сложности ----------
+function showVictory() {
+  const d = H.s.diff || 0;
+  const m = open('victory', `
+    <h2>Путь пройден</h2>
+    <div class="victory">
+      <p class="sub">Страж пал, и дорога Ашерона замкнулась кольцом. Вас вернёт в ${esc(BIOMES[0].village)}, где путь начнётся снова.</p>
+      <p>Сейчас сложность: <b>${esc(diffName(d))}</b>. На «${esc(diffName(d + 1))}» монстры на 24 уровня сильнее, а добыча богаче.</p>
+      <p class="hint">Уровень, навыки, вещи и золото остаются с вами. Боссы, деревни и сундуки на путях открываются заново.</p>
+    </div>
+    <footer><button class="ghost" id="stay">Пройти снова: «${esc(diffName(d))}»</button><button id="harder">Сложность «${esc(diffName(d + 1))}»</button></footer>`, 'center');
+  $('#stay', m).onclick = () => { forceClose(); G.scene.newCycle(false); };
+  $('#harder', m).onclick = () => { forceClose(); G.scene.newCycle(true); };
+}
+
+// ---------- чат: общий и земли ----------
+let chatCh = 'g';
+function initChat() {
+  const box = $('#chat'), log = $('.log', box), form = $('.row', box), inp = $('input', form), chan = $('.chan', form);
+  const landName = () => BIOMES[G.scene ? G.scene.cur : 0]?.name || '';
+  const setChan = () => { chan.textContent = chatCh === 'g' ? 'Все' : 'Земля'; chan.classList.toggle('l', chatCh === 'l'); chan.title = chatCh === 'g' ? 'Общий чат' : `Чат земли: ${landName()}`; };
+  chan.onclick = () => { chatCh = chatCh === 'g' ? 'l' : 'g'; setChan(); inp.focus(); };
+  const kb = (on) => { const k = G.scene?.input.keyboard; if (!k) return; k.enabled = on; if (on) k.enableGlobalCapture(); else { k.disableGlobalCapture(); k.resetKeys(); } };
+  inp.onfocus = () => { kb(false); box.classList.add('open'); };
+  inp.onblur = () => { kb(true); setTimeout(() => { if (document.activeElement !== inp) { box.classList.remove('open'); form.hidden = true; } }, 150); };
+  inp.onkeydown = (e) => { if (e.key === 'Escape') { inp.value = ''; inp.blur(); } e.stopPropagation(); };
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    const t = inp.value.trim();
+    if (t) sendChat(t, chatCh, G.scene ? G.scene.cur : 0, H.s?.name || player.name || 'Странник');
+    inp.value = ''; inp.blur();
+  };
+  bus.on('chat', (m) => {
+    const myLand = G.scene ? G.scene.cur : 0;
+    if (m.ch === 'l' && m.land !== myLand && !m.mine) return;
+    const p = document.createElement('p');
+    p.className = `${m.ch === 'l' ? 'l' : ''} ${m.mine ? 'mine' : ''}`;
+    if (m.ch === 'l') { const i = document.createElement('i'); i.textContent = `[${BIOMES[m.land]?.name || 'земля'}]`; p.append(i); }
+    const b = document.createElement('b'); b.textContent = `${m.name}: `; p.append(b, document.createTextNode(m.text));
+    log.append(p);
+    while (log.children.length > 60) log.firstChild.remove();
+    log.scrollTop = log.scrollHeight;
+    setTimeout(() => p.classList.add('old'), 20000);
+  });
+  bus.on('net', () => {
+    const o = $('#online');
+    o.hidden = NET.mode === 'off';
+    o.textContent = `В сети: ${NET.online}`;
+  });
+  setChan();
+}
+function openChat() {
+  const box = $('#chat'), form = $('.row', box);
+  form.hidden = false;
+  $('input', form).focus();
+}
+
+function showDeath() {
+  const m = open('death', `<h2 class="dead">Вы пали</h2><p class="sub">Жители ближайшей деревни нашли вас на дороге и выходили. Пока вас несли, из кошеля пропала десятая часть золота.</p><footer><span></span><button id="rise">Очнуться в деревне</button></footer>`, 'center');
+  $('#rise', m).onclick = () => { forceClose(); G.scene.respawn(); };
+}

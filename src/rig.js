@@ -1,0 +1,233 @@
+// Персонаж-«кукла»: части тела во вложенных контейнерах, снаряжение крепится к тем же костям
+// и анимируется вместе с ними.
+import { PART, LOOKS } from './tex.js';
+
+// Текстура из Qwen крупнее процедурной, но с тем же положением сустава — масштабируем к размеру части.
+export const fit = (o, part) => {
+  const p = PART[part], src = o.texture.getSourceImage();
+  o.setOrigin(p.px / p.w, p.py / p.h);
+  const k = src.width && src.width !== p.w ? p.w / src.width : 1;
+  o.setScale(k);
+  return o;
+};
+const img = (scene, key, part) => fit(scene.add.image(0, 0, key), part);
+
+export class Rig {
+  constructor(scene, x, y, look, scale = 1) {
+    this.scene = scene;
+    this.look = look;
+    this.L = LOOKS[look];
+    this.root = scene.add.container(x, y);
+    this.shadow = scene.add.image(0, 0, 'shadow').setScale(1.3 * scale, 1.2);
+    this.root.add(this.shadow);
+    this.body = scene.add.container(0, 0).setScale(scale);
+    this.root.add(this.body);
+    this.scale = scale;
+    this.facing = 1;
+    this.t = 0;
+    this.walkPhase = 0;
+    this.action = null; // {type, t, dur}
+    this.dead = false;
+
+    const k = look;
+    const limb = (part, gearPart) => {
+      const c = scene.add.container(0, 0);
+      c.add(img(scene, `${k}_${part}`, part));
+      if (gearPart) { c.gear = img(scene, `${k}_${part}`, part).setVisible(false); c.add(c.gear); }
+      return c;
+    };
+    // ноги
+    this.thighB = limb('thigh'); this.shinB = limb('shin', true); this.thighB.add(this.shinB); this.shinB.y = 48;
+    this.thighF = limb('thigh'); this.shinF = limb('shin', true); this.thighF.add(this.shinF); this.shinF.y = 48;
+    // руки
+    this.uarmB = limb('uarm'); this.farmB = limb('farm', true); this.uarmB.add(this.farmB); this.farmB.y = 40;
+    this.uarmF = limb('uarm'); this.farmF = limb('farm', true); this.uarmF.add(this.farmF); this.farmF.y = 40;
+    // корпус и голова
+    this.torso = scene.add.container(0, 0);
+    this.torso.add(img(scene, `${k}_torso`, 'torso'));
+    this.torso.gear = img(scene, `${k}_torso`, 'torso').setVisible(false); this.torso.add(this.torso.gear);
+    this.head = scene.add.container(0, -76);
+    this.head.add(img(scene, `${k}_head`, 'head'));
+    this.head.gear = img(scene, `${k}_head`, 'head').setVisible(false); this.head.add(this.head.gear);
+    this.torso.add(this.head);
+    // оружие в передней руке, щит — в задней
+    this.weapon = img(scene, '__DEFAULT', 'weapon').setVisible(false);
+    this.weapon.y = 44; this.weapon.rotation = 1.35; this.farmF.add(this.weapon);
+    this.shield = img(scene, '__DEFAULT', 'shield').setVisible(false);
+    this.shield.y = 40; this.shield.x = 4; this.farmB.add(this.shield);
+
+    const hipY = -100;
+    this.hip = scene.add.container(0, hipY);
+    // подол мантии/табарда висит на бёдрах поверх ног
+    this.skirt = img(scene, '__DEFAULT', 'skirt').setVisible(false);
+    this.hip.add([this.uarmB, this.thighB, this.torso, this.thighF, this.skirt, this.uarmF]);
+    this.uarmB.setPosition(-4, -70); this.uarmF.setPosition(4, -70);
+    this.thighB.setPosition(-5, 0); this.thighF.setPosition(5, 0);
+    // задние конечности чуть темнее
+    [this.thighB, this.shinB, this.uarmB, this.farmB].forEach((c) => c.list.forEach((o) => o.setTint?.(0xb8b0a8)));
+    this.shield.setTint(0xffffff);
+    this.body.add(this.hip);
+
+    if (this.L.weapon) this.setWeapon(`g_${this.L.weapon}`);
+  }
+
+  get x() { return this.root.x; }
+  set x(v) { this.root.x = v; }
+  get y() { return this.root.y; }
+  set y(v) { this.root.y = v; }
+
+  setWeapon(key) { if (key && this.scene.textures.exists(key)) fit(this.weapon.setTexture(key).setVisible(true), 'weapon'); else this.weapon.setVisible(false); }
+  setShield(key) { if (key && this.scene.textures.exists(key)) fit(this.shield.setTexture(key).setVisible(true), 'shield'); else this.shield.setVisible(false); }
+  setGear(slot, key, skirtKey) {
+    if (slot === 'chest') { if (skirtKey && this.scene.textures.exists(skirtKey)) fit(this.skirt.setTexture(skirtKey).setVisible(true), 'skirt'); else this.skirt.setVisible(false); }
+    const part = { helm: 'head', chest: 'torso', gloves: 'farm', boots: 'shin' }[slot];
+    const set = (c) => { if (key) fit(c.gear.setTexture(key).setVisible(true), part); else c.gear.setVisible(false); };
+    if (slot === 'helm') set(this.head);
+    if (slot === 'chest') set(this.torso);
+    if (slot === 'gloves') { set(this.farmF); set(this.farmB); this.farmB.gear.setTint(0xb8b0a8); }
+    if (slot === 'boots') { set(this.shinF); set(this.shinB); this.shinB.gear.setTint(0xb8b0a8); }
+  }
+
+  face(dir) { if (dir && dir !== this.facing && !this.dead) { this.facing = dir; this.body.scaleX = this.scale * dir; } }
+
+  play(type, dur) { this.action = { type, t: 0, dur }; }
+
+  flash(color = 0xff4040) {
+    const all = this.allImages();
+    all.forEach((o) => o.setTintFill?.(color));
+    this.scene.time.delayedCall(70, () => this.restoreTint());
+  }
+  allImages() {
+    const out = [];
+    const walk = (c) => c.list.forEach((o) => (o.list ? walk(o) : out.push(o)));
+    walk(this.body);
+    return out;
+  }
+  restoreTint() {
+    if (!this.body.scene) return;
+    this.allImages().forEach((o) => o.clearTint?.());
+    [this.thighB, this.shinB, this.uarmB, this.farmB].forEach((c) => c.list.forEach((o) => o !== this.shield && o.setTint?.(0xb8b0a8)));
+    if (this.tintAll) this.allImages().forEach((o) => o.setTint(this.tintAll));
+  }
+
+  die() {
+    this.dead = true;
+    this.scene.tweens.add({ targets: this.body, angle: -84 * this.facing, y: -16, duration: 420, ease: 'Quad.in' });
+    this.scene.tweens.add({ targets: this.root, alpha: 0, delay: 900, duration: 600, onComplete: () => this.destroy() });
+  }
+  destroy() { this.root.destroy(); }
+
+  // moving: скорость по x (абсолютная), dt в секундах
+  update(dt, moving) {
+    if (this.dead) return;
+    this.t += dt;
+    const s = Math.min(1, moving / 160);
+    if (moving > 5) this.walkPhase += dt * (6 + moving * 0.03);
+    const p = this.walkPhase;
+    const sw = Math.sin(p);
+    // базовая поза: ходьба/дыхание
+    let tf = -sw * 0.55 * s, tb = sw * 0.55 * s;
+    let sf = Math.max(0, Math.sin(p - 1.2)) * 0.7 * s + 0.05, sb = Math.max(0, -Math.sin(p - 1.2)) * 0.7 * s + 0.05;
+    let af = sw * 0.35 * s - 0.15, ab = -sw * 0.4 * s + 0.1;
+    let ff = -0.5, fb = -0.6;
+    let bob = Math.abs(Math.cos(p)) * 6 * s + Math.sin(this.t * 2.4) * 1.5 * (1 - s);
+    let lean = 0.06 * s;
+
+    let wr = 1.35;
+    const a = this.action;
+    if (a) {
+      a.t += dt;
+      const k = Math.min(1, a.t / a.dur);
+      const ease = (x) => 1 - Math.pow(1 - x, 3);
+      if (a.type === 'slash' || a.type === 'throw') {
+        // замах за голову → удар вперёд
+        if (k < 0.4) { const q = ease(k / 0.4); af = lerp(af, -3.7, q); ff = lerp(ff, -0.9, q); lean = lerp(lean, -0.12, q); wr = lerp(1.35, 2.9, q); }
+        else { const q = ease((k - 0.4) / 0.6); af = lerp(-3.7, a.type === 'throw' ? -1.6 : -0.6, q); ff = lerp(-0.9, -0.15, q); lean = lerp(-0.12, 0.22, q); wr = lerp(2.9, 1.6, q); }
+        if (k > 0.85) { const q = (k - 0.85) / 0.15; af = lerp(af, -0.15, q); ff = lerp(ff, -0.5, q); lean = lerp(lean, 0.06, q); wr = lerp(wr, 1.35, q); }
+      } else if (a.type === 'spin') {
+        af = -1.57; ab = 1.2; lean = 0;
+        this.body.scaleX = this.scale * this.facing * Math.cos(k * Math.PI * 2 * a.turns);
+      } else if (a.type === 'slam') {
+        if (k < 0.45) { const q = ease(k / 0.45); af = ab = lerp(0, -3.1, q); bob += q * 10; }
+        else { const q = ease((k - 0.45) / 0.55); af = ab = lerp(-3.1, -0.6, q); bob -= (1 - q) * 18; tf = tb = 0.3 * (1 - q); }
+      } else if (a.type === 'cry') {
+        const q = Math.sin(k * Math.PI); af = -2.6 * q; ab = -2.3 * q; ff = fb = -0.3; lean = -0.15 * q; wr = lerp(1.35, 2.9, q);
+      } else if (a.type === 'stab') {
+        const q = Math.sin(k * Math.PI); af = lerp(af, -1.6, q); ff = lerp(ff, 0, q); lean = 0.18 * q;
+      } else if (a.type === 'cast') {
+        const q = Math.sin(k * Math.PI); af = -1.9 * q; ff = -0.4; lean = -0.08 * q;
+      }
+      if (k >= 1) { this.action = null; this.body.scaleX = this.scale * this.facing; }
+    }
+    this.weapon.rotation = wr;
+    this.thighF.rotation = tf; this.thighB.rotation = tb;
+    this.skirt.rotation = (tf + tb) * 0.35; this.skirt.scaleX = this.skirt.scaleY * (1 + Math.min(0.25, Math.abs(tf - tb) * 0.25));
+    this.shinF.rotation = sf; this.shinB.rotation = sb;
+    this.uarmF.rotation = af; this.uarmB.rotation = ab;
+    this.farmF.rotation = ff; this.farmB.rotation = fb;
+    this.hip.y = -100 - bob * 0.6;
+    this.torso.rotation = lean;
+    this.head.rotation = -lean * 0.5;
+  }
+}
+
+const lerp = (a, b, t) => a + (b - a) * t;
+
+// Цельный спрайт (монстры, жители): дыхание, шаг, выпад, взмах, падение.
+// Арт нарисован лицом влево; flipDefault=true значит «смотрит влево».
+export class Puppet {
+  constructor(scene, x, y, key, height, opts = {}) {
+    this.scene = scene;
+    this.root = scene.add.container(x, y);
+    const src = scene.textures.get(key).getSourceImage();
+    this.k = height / src.height;
+    this.shadow = scene.add.image(0, 0, 'shadow').setScale(Math.max(1, (src.width * this.k) / 90), 1.2);
+    this.img = scene.add.image(0, 0, key).setOrigin(0.5, 1).setScale(this.k);
+    this.body = scene.add.container(0, 0, [this.img]);
+    this.root.add([this.shadow, this.body]);
+    this.facesLeft = opts.facesLeft !== false;
+    this.facing = -1; this.t = Math.random() * 6; this.walk = 0; this.action = null; this.dead = false;
+    this.fly = !!opts.fly; this.tintAll = opts.tint || null;
+    this.applyFlip();
+  }
+  get x() { return this.root.x; } set x(v) { this.root.x = v; }
+  get y() { return this.root.y; } set y(v) { this.root.y = v; }
+  applyFlip() { this.img.scaleX = this.k * (this.facesLeft ? -this.facing : this.facing); }
+  face(d) { if (d && d !== this.facing && !this.dead) { this.facing = d; this.applyFlip(); } }
+  play(type, dur) { this.action = { type, t: 0, dur }; }
+  flash(color = 0xffffff) { this.img.setTintFill(color); this.scene.time.delayedCall(70, () => this.restoreTint()); }
+  restoreTint() { if (!this.img.scene) return; this.img.clearTint(); if (this.tintAll) this.img.setTint(this.tintAll); }
+  die() {
+    this.dead = true;
+    this.scene.tweens.add({ targets: this.body, angle: 80 * -this.facing, y: -10, duration: 420, ease: 'Quad.in' });
+    this.scene.tweens.add({ targets: this.root, alpha: 0, delay: 900, duration: 600, onComplete: () => this.destroy() });
+  }
+  destroy() { this.root.destroy(); }
+  update(dt, moving) {
+    if (this.dead) return;
+    this.t += dt;
+    const s = Math.min(1, moving / 140);
+    if (moving > 5) this.walk += dt * (5 + moving * 0.03);
+    let bob = Math.abs(Math.sin(this.walk)) * 8 * s;
+    let rot = Math.sin(this.walk) * 0.05 * s;
+    let sx = 1, sy = 1 + Math.sin(this.t * 2.2) * 0.015 * (1 - s);
+    let lunge = 0;
+    const a = this.action;
+    if (a) {
+      a.t += dt; const k = Math.min(1, a.t / a.dur);
+      if (a.type === 'cast') { const q = Math.sin(k * Math.PI); sy += 0.06 * q; sx -= 0.03 * q; }
+      else { // удар: замах назад, выпад вперёд
+        if (k < 0.4) { const q = k / 0.4; rot = -0.12 * q; lunge = -10 * q; }
+        else { const q = Math.sin(((k - 0.4) / 0.6) * Math.PI); rot = 0.2 * q; lunge = 26 * q; }
+      }
+      if (k >= 1) this.action = null;
+    }
+    const fy = this.fly ? -60 + Math.sin(this.t * 3) * 10 : 0;
+    this.body.y = -bob + fy;
+    this.body.x = lunge * this.facing;
+    this.body.rotation = rot * this.facing;
+    this.img.scaleY = this.k * sy;
+    this.img.scaleX = this.k * sx * (this.facesLeft ? -this.facing : this.facing);
+    if (this.fly) this.shadow.setAlpha(0.6);
+  }
+}
