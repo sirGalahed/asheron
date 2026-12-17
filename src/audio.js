@@ -12,6 +12,7 @@ export function audioInit() {
   musBus = ctx.createGain(); musBus.gain.value = 0.2;
   verb = ctx.createConvolver(); verb.buffer = impulse(2.4);
   const vg = ctx.createGain(); vg.gain.value = 0.35; verb.connect(vg); vg.connect(master);
+  FM.bus = ctx.createGain(); FM.bus.gain.value = 1; FM.bus.connect(master);
   sfxBus.connect(master); musBus.connect(master); musBus.connect(verb); sfxBus.connect(verb);
   try { enabled = localStorage.getItem('asheron-sound') !== 'off'; } catch (e) { /* нет */ }
   master.gain.value = enabled ? 0.9 : 0;
@@ -125,8 +126,33 @@ function startMusic() {
   M.next = ctx.currentTime + 0.2;
   M.iv = setInterval(schedule, 100);
 }
+// ---- музыка из файлов (Suno): music/<имя>.mp3, плавная смена; если файла нет — играет синтезатор ----
+const TRACK = ['forest', 'swamp', 'mountains', 'ash', 'edge'];
+const FM = { el: {}, g: {}, bad: {}, cur: null, live: false, bus: null };
+function fileTrack(name) {
+  if (FM.el[name] || FM.bad[name]) return FM.el[name];
+  const el = new Audio(); el.loop = true; el.preload = 'auto'; el.src = `music/${name}.mp3`;
+  const g = ctx.createGain(); g.gain.value = 0;
+  try { ctx.createMediaElementSource(el).connect(g); } catch (e) { FM.bad[name] = 1; return null; }
+  g.connect(FM.bus);
+  el.addEventListener('error', () => { FM.bad[name] = 1; delete FM.el[name]; if (FM.cur === name) synthLevel(true); });
+  FM.el[name] = el; FM.g[name] = g;
+  return el;
+}
+function synthLevel(on) { musBus.gain.setTargetAtTime(on ? 0.2 : 0, ctx.currentTime, 0.8); FM.live = !on; }
+function playFile(name) {
+  if (name === FM.cur) return;
+  const t = ctx.currentTime, prev = FM.cur;
+  FM.cur = name;
+  if (prev && FM.el[prev]) { FM.g[prev].gain.setTargetAtTime(0, t, 0.9); const pe = FM.el[prev]; setTimeout(() => { if (FM.cur !== prev) pe.pause(); }, 4000); }
+  const el = fileTrack(name);
+  if (!el) { synthLevel(true); return; }
+  FM.g[name].gain.setTargetAtTime(name === 'battle' ? 0.55 : 0.45, t, name === 'battle' ? 0.5 : 1.4);
+  el.play().then(() => synthLevel(false)).catch(() => synthLevel(true));
+}
 export function setMusic({ biome, village, battle, cls }) {
   if (!ctx) return;
+  playFile(battle ? 'battle' : village ? 'village' : TRACK[biome] || TRACK[0]);
   const th = village ? VILLAGE : THEMES[biome] || THEMES[0];
   if (th !== M.theme) { M.theme = th; M.mel = []; M.sec = null; }
   if (cls) M.cls = cls;
@@ -163,6 +189,7 @@ function newSection() {
 }
 function schedule() {
   if (!ctx || !enabled) return;
+  if (FM.live) { M.next = ctx.currentTime + 0.2; return; }
   while (M.next < ctx.currentTime + 0.4) {
     if (M.battle) battleStep(M.next); else calmStep(M.next);
   }

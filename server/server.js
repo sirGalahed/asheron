@@ -9,7 +9,7 @@ import { WebSocketServer } from 'ws';
 
 const ROOT = join(fileURLToPath(new URL('.', import.meta.url)), '..', 'dist');
 const PORT = Number(process.env.PORT) || 8080;
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json', '.png': 'image/png', '.webp': 'image/webp' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json', '.png': 'image/png', '.webp': 'image/webp', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.mp3': 'audio/mpeg', '.ogg': 'audio/ogg', '.m4a': 'audio/mp4' };
 
 const server = http.createServer(async (req, res) => {
   try {
@@ -23,7 +23,16 @@ const server = http.createServer(async (req, res) => {
       // подсказываем клиенту адрес ws-сервера (тот же хост)
       body = Buffer.from(body.toString('utf8').replace('<head>', '<head><script>window.ASH_SERVER=(location.protocol==="https:"?"wss://":"ws://")+location.host+"/ws";</script>'));
     }
-    res.writeHead(200, { 'Content-Type': TYPES[extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-cache' });
+    const type = TYPES[extname(file)] || 'application/octet-stream';
+    const big = /^(image|audio)\//.test(type);
+    const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
+    if (m && type.startsWith('audio/')) { // перемотка и повтор музыки
+      const a = m[1] ? +m[1] : body.length - +m[2], b = m[1] && m[2] ? Math.min(+m[2], body.length - 1) : body.length - 1;
+      if (a > b || a >= body.length) { res.writeHead(416, { 'Content-Range': `bytes */${body.length}` }); return res.end(); }
+      res.writeHead(206, { 'Content-Type': type, 'Content-Range': `bytes ${a}-${b}/${body.length}`, 'Content-Length': b - a + 1, 'Accept-Ranges': 'bytes', 'Cache-Control': 'public, max-age=86400' });
+      return res.end(body.subarray(a, b + 1));
+    }
+    res.writeHead(200, { 'Content-Type': type, 'Cache-Control': big ? 'public, max-age=86400' : 'no-cache', ...(big ? { 'Accept-Ranges': 'bytes' } : {}) });
     res.end(body);
   } catch (e) {
     res.writeHead(404); res.end('not found');
