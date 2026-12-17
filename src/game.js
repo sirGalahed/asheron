@@ -6,6 +6,8 @@ import { RARITY, makeItem, UNIQUES, rollRarity, EPOCH_BY_ID } from './items.js';
 import { buildTextures } from './tex.js';
 import { Rig, Puppet } from './rig.js';
 import { castSkill } from './skills.js';
+import { fgTexture, FG_H } from './tex.js';
+import { Stacks, RES_CAP } from './buffs.js';
 import { sfx, castSound, setMusic } from './audio.js';
 import { NET, sendState } from './net.js';
 import { H, bus, stats, skillStats, skillDefOf, xpNeed, addToBag, save, rnd, rint, pick, refreshShop, cls, equipped } from './state.js';
@@ -36,6 +38,11 @@ export class GameScene extends Phaser.Scene {
     this.vignette = this.add.image(0, 0, 'vignette').setOrigin(0).setScrollFactor(0).setDepth(4990).setDisplaySize(W, VIEW_H).setVisible(false);
     this.sun = this.add.image(W * 0.72, 300, 'sun').setScrollFactor(0).setDepth(-99.5).setScale(1.4).setAlpha(0.7);
     // сохранение внутри бокового пути — возвращаемся ко входу на дороге
+    if ((H.s.seg || 9000) !== SEG) { // сохранение со старой длиной дорог: ставим героя в деревню того же края
+      const ob = Math.floor((H.s.x || 0) / (H.s.seg || 9000));
+      if (H.s.x < (H.s.seg || 9000) * BIOMES.length) H.s.x = villageX(Math.min(BIOMES.length - 1, ob)) + Math.min(VILLAGE_W - 200, Math.max(300, H.s.x % (H.s.seg || 9000)));
+      H.s.tpBack = null; H.s.seg = SEG;
+    }
     const A0 = areaAt(H.s.x); if (A0) { H.s.x = A0.entry + 80; H.s.y = LANE_TOP + 60; }
     this.cur = -1; this.curKey = null; this.area = null; this.showBiome(biomeOf(H.s.x), true);
 
@@ -141,6 +148,10 @@ export class GameScene extends Phaser.Scene {
     const fr = this.add.tileSprite(0, VIEW_H, W, 90, kind === 'cave' ? 'front_4' : `front_${i}`).setOrigin(0, 1).setScrollFactor(0).setDepth(5000).setAlpha(0.9);
     if (kind === 'cave') fr.setTint(0x403838);
     layers.push({ s: fr, f: 1.3 });
+    // силуэты переднего плана: руины, телеги, лодки, мосты — по краю
+    const fk = `fg_${i}_${kind || 'main'}`; fgTexture(this, fk, BIOMES[i], kind);
+    const fg = this.add.tileSprite(0, VIEW_H + 18, W, FG_H, fk).setOrigin(0, 1).setScrollFactor(0).setDepth(5002).setAlpha(0.96);
+    layers.push({ s: fg, f: 1.55, fg: true });
     layers.forEach((l) => l.s.setVisible(false));
     return { layers, dark };
   }
@@ -611,7 +622,7 @@ export class GameScene extends Phaser.Scene {
     }
     BIOMES.forEach((B, bi) => {
       const a = villageX(bi) + VILLAGE_W + 700, b = bossX(bi) - 500;
-      for (let x = a; x < b; x += 480 + Math.random() * 220) {
+      for (let x = a; x < b; x += 560 + Math.random() * 260) {
         const prog = (x - a) / (b - a);
         const pool = prog < 0.25 ? B.monsters.slice(0, 2) : prog < 0.6 ? B.monsters.slice(0, 3) : B.monsters;
         const n = 2 + Math.floor(prog * 3 + Math.random() * 2);
@@ -700,7 +711,7 @@ export class GameScene extends Phaser.Scene {
     let speed = 0;
     if (!this.dashing) {
       const len = Math.hypot(dx, dy) || 1;
-      const v = 270 * st.speed;
+      const v = 270 * st.speed * (1 + this.stk.mod('speed'));
       let nx = hero.x + (dx / len) * v * dt;
       const ny = clampY(this.hy + (dy / len) * v * 0.65 * dt);
       const lim = this.limitX();
@@ -728,11 +739,13 @@ export class GameScene extends Phaser.Scene {
     s.x = hero.x; s.y = this.hy;
 
     // регенерация, усиления
-    s.hp = Math.min(st.maxHp, s.hp + st.hpRegen * dt);
-    s.mana = Math.min(st.maxMana, s.mana + st.manaRegen * dt);
+    this.stk.tick(dt);
+    s.hp = Math.min(st.maxHp, s.hp + (st.hpRegen + this.stk.mod('hreg')) * dt);
+    s.mana = Math.min(st.maxMana, s.mana + (st.manaRegen + this.stk.mod('mreg')) * dt);
     if (this.buff) { this.buff.t -= dt; if (this.buff.t <= 0) this.buff = null; }
     if (this.guard) { this.guard.t -= dt; this.shieldFx?.setPosition(hero.x, this.hy - 110 + this.jumpY).setDepth(this.hy + 1); if (this.guard.t <= 0 || this.guard.v <= 0) this.endGuard(); }
     this.invuln = Math.max(0, this.invuln - dt);
+    if (this.overShieldT > 0) this.overShieldT -= dt;
     this.potions(st, dt);
 
     // навыки
@@ -742,9 +755,16 @@ export class GameScene extends Phaser.Scene {
     if (this.castLock <= 0 && !this.dashing && !(this.heroDown > 0)) {
       for (const id of s.bar) {
         if (!id || (this.cds[id] || 0) > 0) continue;
-        const ss = skillStats(id);
+        let ss = skillStats(id);
         if (s.mana < ss.mana) continue;
-        if (castSkill(this, id, ss, skillDefOf(id))) { castSound(id, skillDefOf(id)); s.mana -= ss.mana; this.cds[id] = ss.cd; this.skillHits = (this.skillHits || 0) + 1; this.lastCast = (this.lastCast || 0) + 1; this.procEvent('cast'); break; }
+        // перк «Третий удар»: каждое третье применение — крит
+        const c3 = ss.crit3 && ((this.c3 ||= {})[id] = ((this.c3[id] || 0) % 3) + 1) === 3;
+        if (c3) ss = { ...ss, mult: (ss.mult || 0) * ss.crit3, buff: ss.buff ? ss.buff * 1.5 : ss.buff };
+        if (castSkill(this, id, ss, skillDefOf(id))) {
+          castSound(id, skillDefOf(id)); s.mana -= ss.mana; this.cds[id] = ss.cd; this.skillHits = (this.skillHits || 0) + 1; this.lastCast = (this.lastCast || 0) + 1; this.procEvent('cast'); this.stk.add('cast');
+          this.afterCast(id, ss, c3);
+          break;
+        }
       }
     }
 
@@ -811,7 +831,7 @@ export class GameScene extends Phaser.Scene {
     return {
       hp: s.hp, maxHp: st.maxHp, mana: s.mana, maxMana: st.maxMana, level: s.level, xp: s.xp, need: xpNeed(s.level),
       cds: s.bar.map((id) => (id ? { id, left: this.cds[id] || 0, cd: skillStats(id).cd, nomana: s.mana < skillStats(id).mana } : null)),
-      potions: s.potions, gold: s.gold, points: s.points,
+      potions: s.potions, gold: s.gold, points: s.points, stk: { n: this.stk.n, v: this.stk.v, max: this.stk.def.max, idle: this.stk.idle },
       prompt: this.nearNpc()?.name || null,
       diff: H.s.diff ? diffName(H.s.diff) : '',
       zone: this.area ? `${this.area.name} · ур. ${this.zoneLevel(x)}` : inVillage(x) ? BIOMES[bi].village : `${BIOMES[bi].name} · ур. ${this.zoneLevel(x)}`,
@@ -842,7 +862,29 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
-  healHero(v) { const st = stats(); H.s.hp = Math.min(st.maxHp, H.s.hp + v); }
+  healHero(v) {
+    const st = stats(), over = H.s.hp + v - st.maxHp;
+    H.s.hp = Math.min(st.maxHp, H.s.hp + v);
+    // перк «Перелив»: лишнее лечение — в щит
+    if (over > 0 && this.overShieldT > 0) {
+      if (!this.guard) { this.guard = { v: 0, t: 6 }; this.shieldFx = this.add.image(this.hero.x, this.hy - 110, 'fx_glow').setTint(0x9fe08a).setBlendMode('ADD').setScale(4.4, 5.6).setAlpha(0.35); }
+      this.guard.v = Math.min(st.maxHp * 0.5, this.guard.v + over); this.guard.t = Math.max(this.guard.t, 6);
+    }
+  }
+  // Последствия перков после применения навыка
+  afterCast(id, ss, c3) {
+    const s = H.s, st = stats(), hero = this.hero;
+    if (c3) this.floatText(hero.x, this.hy - 270, 'Сокрушительный удар!', '#ffd23a', 24);
+    if (ss.hpCost) s.hp = Math.max(1, s.hp - st.maxHp * ss.hpCost);
+    if (ss.invuln) { this.invuln = Math.max(this.invuln, ss.invuln); this.ringFx(hero.x, this.hy, 0xffffff, 140, 0.5); }
+    if (ss.overShield) this.overShieldT = 12;
+    if (ss.echo) this.time.delayedCall(ss.echo.t * 1000, () => {
+      if (!this.hero || G.paused) return;
+      const k = ss.echo.k, e2 = { ...ss, echo: null, crit3: 0, hpCost: 0, mana: 0 };
+      ['mult', 'buff', 'heal', 'absorb'].forEach((f) => { if (typeof e2[f] === 'number') e2[f] *= k; });
+      castSkill(this, id, e2, skillDefOf(id));
+    });
+  }
 
   // ---------- выбор целей и урон ----------
   nearest(range, filter = () => true, from = { x: this.hero.x, y: this.hy }) {
@@ -857,8 +899,8 @@ export class GameScene extends Phaser.Scene {
 
   roll(mult, ss = {}) {
     const st = stats();
-    let d = rnd(st.min, st.max + 1) * mult * st.dmgMul * (this.buff ? 1 + this.buff.v : 1);
-    const crit = Math.random() < st.crit + (ss.crit || 0);
+    let d = rnd(st.min, st.max + 1) * mult * st.dmgMul * (this.buff ? 1 + this.buff.v : 1) * (1 + this.stk.mod('dmg'));
+    const crit = Math.random() < st.crit + (ss.crit || 0) + this.stk.mod('crit');
     if (crit) d *= 1.7;
     return { d: Math.max(1, Math.round(d)), crit };
   }
@@ -956,7 +998,9 @@ export class GameScene extends Phaser.Scene {
     if (o.bleed) e.dots.push({ dps: o.bleed, t: 3, col: '#c03030' });
     if (o.burn) e.dots.push({ dps: o.burn, t: 3, col: '#ff8a2a' });
     const st = stats();
-    const leech = (o.leech || 0) + st.leech;
+    const leech = (o.leech || 0) + st.leech + this.stk.mod('leech');
+    if (!o.quiet) this.stk.add('hit');
+    if (o.crit) this.stk.add('crit');
     if (leech) this.healHero(dmg * leech);
     this.floatText(e.x + rnd(-20, 20), e.y - 200 * e.def.scale - 20, o.crit ? `${dmg}!` : `${dmg}`, o.crit ? '#ffd23a' : '#fff4e0', o.crit ? 34 : o.quiet ? 18 : 24);
     if (!o.quiet) { this.sparks(e.x, e.y - 100 * e.def.scale, o.crit ? 0xffd23a : 0xffffff, e.y); sfx.hit(o.crit); }
@@ -964,10 +1008,13 @@ export class GameScene extends Phaser.Scene {
     if (e.hp <= 0) this.killEnemy(e);
   }
 
+  get stk() { if (!this._stk || this._stk.cls !== H.s.cls) { this._stk = new Stacks(H.s.cls); this._stk.cls = H.s.cls; } return this._stk; }
+
   hitHero(raw, from) {
     if (this.invuln > 0) return;
     const st = stats();
     let d = (raw * (1 - (from?.weak || 0))) * 100 / (100 + st.armor * 4);
+    d *= 1 - Math.min(RES_CAP + 0.15, st.res + this.stk.mod('res'));
     if (this.guard) {
       const a = Math.min(this.guard.v, d); this.guard.v -= a; d -= a;
       if (this.guard.thorns && from && from.hp > 0) this.hitEnemy(from, Math.max(1, Math.round(raw * this.guard.thorns)), { quiet: true });
@@ -980,7 +1027,7 @@ export class GameScene extends Phaser.Scene {
       this.floatText(this.hero.x + rnd(-15, 15), this.hy - 250, `-${d}`, '#ff5040', 26);
       this.wear(pick(['helm', 'chest', 'gloves', 'boots', 'shield']), 0.18);
       if (from?.def.drain) { from.hp = Math.min(from.maxHp, from.hp + d); this.drawBar(from); }
-      this.procEvent('hurt');
+      this.procEvent('hurt'); this.stk.add('hurt');
     }
   }
 
@@ -993,7 +1040,7 @@ export class GameScene extends Phaser.Scene {
 
   killEnemy(e) {
     e.rig.die(); e.bar.destroy(); sfx.kill();
-    this.procEvent('kill', e);
+    this.procEvent('kill', e); this.stk.add('kill');
     const s = H.s, C = cls();
     this.gainXp(Math.round(e.def.xp * (1 + 0.15 * (e.lvl - 1))));
     this.dropLoot(e.x, e.y, 'gold', rint(1, 4) * e.lvl + (e.def.boss ? 120 * (biomeOf(e.x) + 1) : 0));

@@ -845,3 +845,121 @@ export function skillIcon(id, color) {
   }
   return (skillCache[id] = cv.toDataURL());
 }
+
+// ---------- передний план: силуэты перед дорогой (руины, телеги, лодки, мосты…) ----------
+export const FG_W = 4600, FG_H = 460;
+function poly(c, pts) { c.beginPath(); c.moveTo(pts[0], pts[1]); for (let i = 2; i < pts.length; i += 2) c.lineTo(pts[i], pts[i + 1]); c.closePath(); c.fill(); }
+const PROPS = {
+  cart(c, x, b, s, r) { // разбитая телега: кузов наклонён, одно колесо отвалилось
+    c.save(); c.translate(x, b); c.rotate(-0.12);
+    c.fillRect(-110 * s, -92 * s, 200 * s, 16 * s); c.fillRect(-110 * s, -128 * s, 10 * s, 40 * s); c.fillRect(80 * s, -128 * s, 10 * s, 40 * s);
+    for (let k = 0; k < 6; k++) c.fillRect((-96 + k * 32) * s, -122 * s, 8 * s, 32 * s);
+    c.fillRect(90 * s, -86 * s, 110 * s, 7 * s);
+    c.lineWidth = 9 * s; c.beginPath(); c.arc(-60 * s, -40 * s, 40 * s, 0, 7); c.stroke();
+    for (let k = 0; k < 6; k++) { const a = k * Math.PI / 3; c.fillRect(-60 * s, -42 * s, Math.cos(a) * 40 * s, 4 * s); c.save(); c.translate(-60 * s, -40 * s); c.rotate(a); c.fillRect(0, -2 * s, 40 * s, 4 * s); c.restore(); }
+    c.restore();
+    c.save(); c.translate(x + 120 * s, b - 6 * s); c.scale(1, 0.35); c.lineWidth = 9 * s; c.beginPath(); c.arc(0, 0, 40 * s, 0, 7); c.stroke(); c.restore();
+  },
+  crates(c, x, b, s, r) {
+    c.fillRect(x - 70 * s, b - 64 * s, 66 * s, 64 * s); c.fillRect(x + 2 * s, b - 52 * s, 58 * s, 52 * s); c.fillRect(x - 40 * s, b - 120 * s, 56 * s, 56 * s);
+    c.beginPath(); c.ellipse(x + 92 * s, b - 40 * s, 26 * s, 40 * s, 0, 0, 7); c.fill(); // бочка
+    c.save(); c.globalCompositeOperation = 'destination-out'; c.lineWidth = 3 * s; c.beginPath();
+    c.moveTo(x - 66 * s, b - 60 * s); c.lineTo(x - 8 * s, b - 4 * s); c.moveTo(x - 8 * s, b - 60 * s); c.lineTo(x - 66 * s, b - 4 * s); c.stroke(); c.restore();
+  },
+  boat(c, x, b, s, r) { // лодка, вытащенная на берег, на боку
+    c.save(); c.translate(x, b); c.rotate(0.08);
+    c.beginPath(); c.moveTo(-150 * s, -60 * s); c.quadraticCurveTo(-40 * s, 10 * s, 150 * s, -46 * s); c.lineTo(160 * s, -78 * s); c.quadraticCurveTo(0, -40 * s, -160 * s, -96 * s); c.closePath(); c.fill();
+    c.fillRect(-20 * s, -190 * s, 7 * s, 150 * s); // сломанная мачта
+    c.restore();
+    c.save(); c.translate(x + 150 * s, b - 4 * s); c.rotate(-0.5); c.fillRect(0, -4 * s, 120 * s, 6 * s); c.fillRect(110 * s, -14 * s, 26 * s, 26 * s); c.restore(); // весло
+  },
+  pier(c, x, b, s, r) { // гнилые мостки на сваях
+    for (let k = 0; k < 5; k++) c.fillRect(x + (-160 + k * 80) * s, b - (110 + (k % 2) * 30) * s, 12 * s, (110 + (k % 2) * 30) * s);
+    c.save(); c.translate(x, b - 100 * s); c.rotate(-0.05); c.fillRect(-180 * s, 0, 260 * s, 12 * s); c.restore();
+    c.save(); c.translate(x + 100 * s, b - 92 * s); c.rotate(0.3); c.fillRect(0, 0, 90 * s, 10 * s); c.restore();
+  },
+  bridge(c, x, b, s, r) { // край разрушенного моста с перилами
+    c.beginPath(); c.moveTo(x - 220 * s, b); c.lineTo(x - 220 * s, b - 150 * s); c.lineTo(x + 40 * s, b - 150 * s); c.lineTo(x + 70 * s, b - 135 * s); c.lineTo(x + 20 * s, b - 128 * s); c.lineTo(x - 40 * s, b - 120 * s); c.quadraticCurveTo(x - 110 * s, b - 70 * s, x - 120 * s, b); c.fill();
+    for (let k = 0; k < 6; k++) c.fillRect(x + (-210 + k * 46) * s, b - 196 * s, 7 * s, 48 * s);
+    c.fillRect(x - 214 * s, b - 200 * s, 230 * s, 8 * s);
+  },
+  ruin(c, x, b, s, r) { // обломок стены с аркой
+    poly(c, [x - 120 * s, b, x - 120 * s, b - 230 * s, x - 90 * s, b - 250 * s, x - 70 * s, b - 214 * s, x - 30 * s, b - 236 * s, x + 10 * s, b - 190 * s, x + 60 * s, b - 160 * s, x + 90 * s, b - 120 * s, x + 110 * s, b]);
+    c.save(); c.globalCompositeOperation = 'destination-out'; c.beginPath(); c.moveTo(x - 70 * s, b); c.lineTo(x - 70 * s, b - 110 * s); c.arc(x - 30 * s, b - 110 * s, 40 * s, Math.PI, 0); c.lineTo(x + 10 * s, b); c.fill(); c.restore();
+    for (let k = 0; k < 4; k++) c.fillRect(x + (120 + k * 26) * s, b - (14 + (k % 2) * 10) * s, 22 * s, (14 + (k % 2) * 10) * s);
+  },
+  column(c, x, b, s, r) {
+    c.fillRect(x - 26 * s, b - 200 * s, 52 * s, 200 * s); c.fillRect(x - 36 * s, b - 22 * s, 72 * s, 22 * s);
+    poly(c, [x - 30 * s, b - 200 * s, x - 10 * s, b - 228 * s, x + 6 * s, b - 206 * s, x + 30 * s, b - 236 * s, x + 30 * s, b - 200 * s]);
+    c.save(); c.translate(x + 110 * s, b - 14 * s); c.rotate(0.06); c.fillRect(-80 * s, -26 * s, 160 * s, 40 * s); c.restore();
+  },
+  stump(c, x, b, s, r) { // повалённое дерево и пень
+    poly(c, [x - 40 * s, b, x - 34 * s, b - 70 * s, x - 20 * s, b - 82 * s, x - 4 * s, b - 66 * s, x + 12 * s, b - 86 * s, x + 30 * s, b - 64 * s, x + 40 * s, b]);
+    c.save(); c.translate(x + 60 * s, b - 22 * s); c.rotate(-0.04); c.fillRect(0, -22 * s, 240 * s, 42 * s); c.restore();
+    c.lineWidth = 7 * s; c.beginPath(); c.moveTo(x + 180 * s, b - 40 * s); c.lineTo(x + 210 * s, b - 110 * s); c.lineTo(x + 240 * s, b - 130 * s); c.moveTo(x + 210 * s, b - 110 * s); c.lineTo(x + 196 * s, b - 150 * s); c.stroke();
+  },
+  deadtree(c, x, b, s, r) {
+    c.lineWidth = 22 * s; c.beginPath(); c.moveTo(x, b); c.quadraticCurveTo(x - 10 * s, b - 150 * s, x + 20 * s, b - 280 * s); c.stroke();
+    c.lineWidth = 9 * s; c.beginPath(); c.moveTo(x - 4 * s, b - 160 * s); c.quadraticCurveTo(x - 70 * s, b - 200 * s, x - 110 * s, b - 190 * s); c.moveTo(x + 10 * s, b - 220 * s); c.quadraticCurveTo(x + 70 * s, b - 250 * s, x + 100 * s, b - 300 * s); c.moveTo(x + 18 * s, b - 270 * s); c.lineTo(x - 20 * s, b - 320 * s); c.stroke();
+  },
+  rocks(c, x, b, s, r) {
+    poly(c, [x - 130 * s, b, x - 110 * s, b - 90 * s, x - 60 * s, b - 140 * s, x - 10 * s, b - 120 * s, x + 20 * s, b - 60 * s, x + 70 * s, b - 80 * s, x + 120 * s, b - 30 * s, x + 140 * s, b]);
+  },
+  cairn(c, x, b, s, r) { // курган с копьём и рваным стягом
+    for (let k = 0; k < 5; k++) { c.beginPath(); c.ellipse(x + (k % 2 ? 10 : -6) * s, b - (14 + k * 24) * s, (46 - k * 7) * s, 15 * s, 0, 0, 7); c.fill(); }
+    c.fillRect(x + 20 * s, b - 260 * s, 6 * s, 220 * s);
+    poly(c, [x + 26 * s, b - 250 * s, x + 96 * s, b - 236 * s, x + 76 * s, b - 214 * s, x + 98 * s, b - 196 * s, x + 26 * s, b - 200 * s]);
+  },
+  graves(c, x, b, s, r) {
+    [[-110, 70, -0.1], [-30, 96, 0.05], [50, 60, 0.18], [120, 80, -0.05]].forEach(([dx, hh, a]) => { c.save(); c.translate(x + dx * s, b); c.rotate(a); c.beginPath(); c.moveTo(-18 * s, 0); c.lineTo(-18 * s, -hh * s + 18 * s); c.arc(0, -hh * s + 18 * s, 18 * s, Math.PI, 0); c.lineTo(18 * s, 0); c.fill(); c.restore(); });
+    c.fillRect(x - 160 * s, b - 120 * s, 6 * s, 120 * s); c.fillRect(x - 176 * s, b - 96 * s, 38 * s, 6 * s);
+  },
+  fence(c, x, b, s, r) { // кованая ограда, местами погнутая
+    c.fillRect(x - 180 * s, b - 110 * s, 360 * s, 6 * s); c.fillRect(x - 180 * s, b - 40 * s, 360 * s, 6 * s);
+    for (let k = 0; k < 13; k++) { const px = x + (-174 + k * 29) * s, a = (k === 7 || k === 8) ? 0.3 : 0; c.save(); c.translate(px, b); c.rotate(a); c.fillRect(-3 * s, -150 * s, 6 * s, 150 * s); poly(c, [-8 * s, -150 * s, 0, -172 * s, 8 * s, -150 * s]); c.restore(); }
+  },
+  statue(c, x, b, s, r) { // обезглавленная статуя на постаменте
+    c.fillRect(x - 50 * s, b - 70 * s, 100 * s, 70 * s); c.fillRect(x - 60 * s, b - 80 * s, 120 * s, 14 * s);
+    poly(c, [x - 30 * s, b - 80 * s, x - 36 * s, b - 200 * s, x - 56 * s, b - 230 * s, x - 20 * s, b - 250 * s, x + 24 * s, b - 246 * s, x + 50 * s, b - 214 * s, x + 30 * s, b - 196 * s, x + 30 * s, b - 80 * s]);
+    c.fillRect(x + 44 * s, b - 300 * s, 8 * s, 110 * s);
+  },
+  spikes(c, x, b, s, r) { // кристаллы или сталагмиты
+    [[-90, 120, 30], [-40, 200, 36], [10, 140, 28], [60, 230, 40], [110, 110, 26]].forEach(([dx, hh, w]) => poly(c, [x + (dx - w / 2) * s, b, x + (dx + 4) * s, b - hh * s, x + (dx + w / 2) * s, b]));
+  },
+  minecart(c, x, b, s, r) {
+    c.fillRect(x - 200 * s, b - 10 * s, 400 * s, 6 * s);
+    for (let k = 0; k < 9; k++) c.fillRect(x + (-190 + k * 46) * s, b - 8 * s, 16 * s, 8 * s);
+    poly(c, [x - 70 * s, b - 90 * s, x + 70 * s, b - 90 * s, x + 56 * s, b - 24 * s, x - 56 * s, b - 24 * s]);
+    c.beginPath(); c.arc(x - 34 * s, b - 22 * s, 14 * s, 0, 7); c.arc(x + 34 * s, b - 22 * s, 14 * s, 0, 7); c.fill();
+    c.fillRect(x + 140 * s, b - 240 * s, 18 * s, 240 * s); c.fillRect(x + 100 * s, b - 250 * s, 120 * s, 16 * s);
+  },
+  spears(c, x, b, s, r) { // воткнутые копья и мечи
+    [[-60, -0.2, 200], [-20, 0.1, 170], [30, -0.05, 220], [80, 0.25, 150]].forEach(([dx, a, hh]) => { c.save(); c.translate(x + dx * s, b); c.rotate(a); c.fillRect(-3 * s, -hh * s, 6 * s, hh * s); poly(c, [-8 * s, -hh * s, 0, -(hh + 26) * s, 8 * s, -hh * s]); c.restore(); });
+    c.beginPath(); c.ellipse(x + 10 * s, b - 6 * s, 90 * s, 12 * s, 0, 0, 7); c.fill();
+  },
+};
+const FG_SETS = {
+  forest: ['cart', 'crates', 'stump', 'ruin', 'deadtree', 'fence'],
+  swamp: ['boat', 'pier', 'deadtree', 'crates', 'stump', 'boat'],
+  mountains: ['rocks', 'cart', 'bridge', 'cairn', 'ruin', 'rocks'],
+  ash: ['column', 'spears', 'deadtree', 'ruin', 'cart', 'rocks'],
+  edge: ['statue', 'graves', 'fence', 'column', 'spikes', 'ruin'],
+  cave: ['spikes', 'minecart', 'rocks', 'crates', 'spikes'],
+};
+export function fgTexture(scene, key, B, kind) {
+  mk(scene, key, FG_W, FG_H, (c, w, h) => {
+    const rnd = mulberry(key.length * 977 + key.charCodeAt(3) * 31 + (kind === 'cave' ? 5 : 0));
+    const list = FG_SETS[kind === 'cave' ? 'cave' : B.id] || FG_SETS.forest;
+    const sil = kind === 'cave' ? '#07060a' : shade(B.trunk, 0.55), rim = '#' + (B.haze >>> 0).toString(16).padStart(6, '0');
+    const n = 3, slot = w / n;
+    for (let k = 0; k < n; k++) {
+      const name = list[Math.floor(rnd() * list.length)];
+      const x = slot * k + slot * (0.3 + rnd() * 0.4), s = 1.4 + rnd() * 0.45, base = h - 4;
+      // мягкая подсветка контура цветом неба, затем силуэт
+      c.save(); c.fillStyle = rim; c.strokeStyle = rim; c.globalAlpha = 0.35; c.filter = 'blur(3px)'; c.translate(0, -3); PROPS[name](c, x, base, s, rnd); c.restore();
+      c.save(); c.fillStyle = sil; c.strokeStyle = sil; PROPS[name](c, x, base, s, rnd); c.restore();
+      // земля под предметом
+      c.fillStyle = sil; c.beginPath(); c.ellipse(x, h, 260 * s, 26, 0, Math.PI, 0); c.fill();
+    }
+  });
+}

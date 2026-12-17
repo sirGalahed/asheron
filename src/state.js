@@ -1,3 +1,5 @@
+import { CLASS_BUFF, RES_CAP } from './buffs.js';
+import { applyPerks } from './perks.js';
 // Состояние героя, сохранение, характеристики.
 import { CLASSES, MAX_RANK, MAX_EXT } from './classes.js';
 import { SLOTS, makeItem, UNIQUE_BY_ID, setUid, getUid, itemPower } from './items.js';
@@ -31,7 +33,7 @@ export function newHero(clsId) {
   if (C.shield) equip.shield = makeItem(1, 0, 'shield', C);
   const st = { level: 1 };
   return {
-    v: 2, treeV: 2, cls: clsId, level: 1, xp: 0, gold: 30,
+    v: 2, treeV: 3, cls: clsId, level: 1, xp: 0, gold: 30,
     hp: C.hp, mana: C.mana, points: 0,
     skills, bar: [C.start, null, null, null, null],
     equip, bag: [], potions: { hp: 3, mana: 3 },
@@ -50,7 +52,7 @@ export function equipped(s = H.s) { return SLOTS.map((sl) => s.equip[sl]).filter
 export function stats(s = H.s) {
   const C = CLASSES[s.cls];
   let armor = 0, min = 2, max = 4;
-  const a = { dmg: 0, hp: 0, mana: 0, crit: 0, cdr: 0, mreg: 0, armor: 0, speed: 0, leech: 0 };
+  const a = { dmg: 0, hp: 0, mana: 0, crit: 0, cdr: 0, mreg: 0, armor: 0, speed: 0, leech: 0, res: 0 };
   let thorns = 0, potion = 0;
   for (const it of equipped(s)) {
     if (it.slot === 'weapon') { min = it.min; max = it.max; } else armor += it.armor;
@@ -67,6 +69,7 @@ export function stats(s = H.s) {
     dmgMul: 1 + a.dmg / 100, crit: 0.06 + a.crit / 100, cdr: Math.min(0.4, a.cdr / 100),
     hpRegen: 0.6 + s.level * 0.06, manaRegen: 2.2 + s.level * 0.18 + a.mreg,
     speed: 1 + a.speed / 100, leech: a.leech / 100, thorns, potion,
+    res: Math.min(RES_CAP, ((CLASS_BUFF[s.cls]?.res || 0) + a.res) / 100),
   };
 }
 
@@ -76,7 +79,7 @@ export function skillDefOf(id, s = H.s) { return CLASSES[s.cls].skills[id]; }
 
 export function skillStats(id, s = H.s) {
   const k = s.skills[id];
-  const st = skillDefOf(id, s).stats(Math.max(1, k.r), k.e);
+  const st = applyPerks(skillDefOf(id, s), k, skillDefOf(id, s).stats(Math.max(1, k.r), k.e));
   for (const it of equipped(s)) { const u = it.uid && UNIQUE_BY_ID[it.uid]; if (u) u.mod(id, st); }
   const cdr = stats(s).cdr;
   st.cd *= 1 - cdr;
@@ -87,7 +90,7 @@ export function spentPoints(s = H.s) {
   let n = 0;
   for (const id of skillIds(s)) {
     const k = s.skills[id];
-    if (k.r > 0) n += (k.r - 1) + k.e.filter(Boolean).length + (k.bought ? 1 : 0);
+    if (k.r > 0) n += (k.r - 1) + k.e[0] + k.e[1] + k.e[2] + (k.p || []).filter((x) => x === 0 || x === 1).length + (k.bought ? 1 : 0);
   }
   return n;
 }
@@ -95,34 +98,24 @@ export function spentPoints(s = H.s) {
 // (включая первый ранг каждого навыка) возвращаются очками — набирайте заново.
 export function respecRefund(s = H.s) {
   let n = 0;
-  for (const id of skillIds(s)) { const k = s.skills[id]; n += k.r + k.e.filter(Boolean).length; }
+  for (const id of skillIds(s)) { const k = s.skills[id]; n += k.r + k.e[0] + k.e[1] + k.e[2] + (k.p || []).filter((x) => x === 0 || x === 1).length; }
   return n;
 }
 export function respec(s = H.s) {
   s.points += respecRefund(s);
-  for (const id of skillIds(s)) { const k = s.skills[id]; k.r = 0; k.e = [0, 0, 0]; k.bought = false; }
+  for (const id of skillIds(s)) { const k = s.skills[id]; k.r = 0; k.e = [0, 0, 0]; k.p = [null, null, null]; k.bought = false; }
   s.bar = [null, null, null, null, null];
   s.freeLearn = true;
 }
 export const canRank = (id, s = H.s) => s.points > 0 && s.skills[id].r > 0 && s.skills[id].r < MAX_RANK;
-// Дерево как в Diablo 4: у навыка одно «Усиление» (с 2-го ранга), затем выбор одной из двух ветвей;
-// взятая ветвь закрывает другую. Перк стоит 1 очко и действует как двойное расширение.
-export const PERK = 2;
-export const TIER_LVL = [1, 4, 9, 14];
-export const skillTier = (id, s = H.s) => Math.floor(skillIds(s).indexOf(id) / 2);
-export const tierOpen = (t, s = H.s) => s.level >= TIER_LVL[t];
-export function extState(id, i, s = H.s) {
-  const k = s.skills[id];
-  if (k.e[i]) return 'taken';
-  if (i > 0 && k.e[3 - i]) return 'barred';
-  if (k.r <= 0 || (i === 0 && k.r < 2) || (i > 0 && !k.e[0])) return 'locked';
-  return 'open';
-}
-export const canExt = (id, i, s = H.s) => s.points > 0 && extState(id, i, s) === 'open';
+// Свойства навыка качаются рангами (до 3), а на 3/3 открывается выбор одного из двух перков.
+export const canExt = (id, i, s = H.s) => s.points > 0 && s.skills[id].r > 0 && s.skills[id].e[i] < MAX_EXT;
+export const canPerk = (id, i, s = H.s) => s.points > 0 && s.skills[id].e[i] >= MAX_EXT && !((s.skills[id].p || [])[i] >= 0);
 export function migrateTree(s) {
-  if (s.treeV === 2) return;
-  for (const id of Object.keys(s.skills)) { const k = s.skills[id]; s.points += k.e[0] + k.e[1] + k.e[2]; k.e = [0, 0, 0]; }
-  s.treeV = 2;
+  if (s.treeV === 3) return;
+  // v2 (дерево перков) и раньше: вложенное в свойства возвращается очками
+  for (const id of Object.keys(s.skills)) { const k = s.skills[id]; s.points += s.treeV === 2 ? k.e.filter(Boolean).length : 0; if (s.treeV === 2) k.e = [0, 0, 0]; k.p = [null, null, null]; }
+  s.treeV = 3;
 }
 
 export function addToBag(it, s = H.s) { if (s.bag.length >= BAG_SIZE) return false; s.bag.push(it); return true; }
@@ -164,21 +157,48 @@ export function better(it, s = H.s) {
   return !cur || itemPower(it) > itemPower(cur);
 }
 
-export function save() {
-  if (!H.s) return;
-  const d = { s: H.s, uid: getUid() };
-  try { localStorage.setItem(SAVE_KEY, JSON.stringify(d)); } catch (e) { /* хранилище недоступно */ }
-  try { window.claude?.hot?.snapshot?.(() => d); } catch (e) { /* нет */ }
+// ---------- несколько героев: у каждого своё сохранение ----------
+const ROSTER_KEY = 'asheron-chars';
+const charKey = (id) => `asheron-char-${id}`;
+const ls = {
+  get(k) { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } },
+  del(k) { try { localStorage.removeItem(k); } catch (e) { /* нет */ } },
+};
+export function listChars() {
+  let r = ls.get(ROSTER_KEY);
+  if (!Array.isArray(r)) {
+    r = [];
+    const old = ls.get(SAVE_KEY);           // сохранение из прежних версий — первый герой списка
+    if (old?.s?.v === 2) { const id = 'c' + Date.now().toString(36); ls.set(charKey(id), old); r.push(rosterEntry(id, old.s)); }
+    ls.set(ROSTER_KEY, r);
+  }
+  return r.sort((a, b) => (b.at || 0) - (a.at || 0));
 }
-export function loadSaved() {
-  let d = null;
-  try { d = window.claude?.hot?.data; } catch (e) { d = null; }
-  if (!d?.s || d.s.v !== 2) { try { d = JSON.parse(localStorage.getItem(SAVE_KEY) || 'null'); } catch (e) { d = null; } }
+function rosterEntry(id, s) { return { id, name: s.name || 'Безымянный', cls: s.cls, level: s.level, diff: s.diff || 0, at: Date.now() }; }
+export function newCharId() { return 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5); }
+export function save() {
+  if (!H.s || !H.cid) return;
+  const d = { s: H.s, uid: getUid() };
+  ls.set(charKey(H.cid), d);
+  const r = listChars().filter((c) => c.id !== H.cid);
+  r.push(rosterEntry(H.cid, H.s));
+  ls.set(ROSTER_KEY, r);
+  try { window.claude?.hot?.snapshot?.(() => ({ ...d, cid: H.cid })); } catch (e) { /* нет */ }
+}
+export function loadChar(id) {
+  const d = ls.get(charKey(id));
   if (!d?.s || d.s.v !== 2) return null;
   setUid((d.uid || 1000) + 1);
   migrateTree(d.s);
   return d.s;
 }
-export function clearSave() { try { localStorage.removeItem(SAVE_KEY); } catch (e) { /* нет */ } }
+export function deleteChar(id) {
+  ls.del(charKey(id));
+  ls.set(ROSTER_KEY, listChars().filter((c) => c.id !== id));
+}
+// совместимость: последний герой
+export function loadSaved() { const c = listChars()[0]; if (!c) return null; H.cid = c.id; return loadChar(c.id); }
+export function clearSave() { /* у каждого героя своё сохранение */ }
 
 export { villageX, MAX_RANK, MAX_EXT };

@@ -1,8 +1,9 @@
 import Phaser from 'phaser';
 import { VIEW_H, AREAS } from './world.js';
-import { H, newHero, loadSaved, clearSave, save } from './state.js';
+import { H, newHero, save, loadChar, newCharId } from './state.js';
+import { showMenu } from './menu.js';
 import { GameScene, G } from './game.js';
-import { initUI, showClassSelect } from './ui.js';
+import { initUI } from './ui.js';
 import { audioInit } from './audio.js';
 import { makeItem } from './items.js';
 import { CLASSES } from './classes.js';
@@ -45,23 +46,24 @@ addEventListener('resize', onResize);
 addEventListener('orientationchange', () => setTimeout(onResize, 120));
 new ResizeObserver(onResize).observe(stage);
 
-// ---------- титульный экран ----------
+// ---------- главное меню: герои и создание нового ----------
 const title = document.getElementById('title');
-const saved = loadSaved();
-document.getElementById('t-cont').hidden = !saved;
-document.getElementById('t-cont').onclick = () => { H.s = saved; begin(false); };
-document.getElementById('t-new').onclick = () => { begin(true); };
+showMenu(title, {
+  onPlay: (id) => { const st = loadChar(id); if (!st) return; H.cid = id; H.s = st; begin(); },
+  onCreate: (cls, name) => { H.cid = newCharId(); H.s = newHero(cls); H.s.name = name; begin(); },
+});
 
 let uiReady = false;
-function begin(fresh) {
+function begin() {
   audioInit();
   title.hidden = true;
   if (!uiReady) { initUI(); uiReady = true; }
   layout();
-  const go = () => { G.paused = false; start(); save(); netStart(); };
-  if (fresh) showClassSelect((c, name) => { clearSave(); H.s = newHero(c); H.s.name = name; go(); });
-  else { if (!H.s.name) H.s.name = player.name || randomName(H.s.cls); go(); }
+  if (!H.s.name) H.s.name = player.name || randomName(H.s.cls);
+  G.paused = false; start(); save(); netStart();
 }
+// Выход в главное меню: сохраняем и перезапускаем страницу
+window.__toMenu = () => { save(); location.reload(); };
 
 // Сохранение при уходе со страницы
 addEventListener('pagehide', save);

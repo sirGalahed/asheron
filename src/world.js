@@ -4,7 +4,7 @@ export const VIEW_H = 720;
 export const GROUND_TOP = 470;     // где начинается земля (треть экрана)
 export const LANE_TOP = 528;       // ближний к домам край дороги (ноги)
 export const LANE_BOT = 690;       // ближний к зрителю край дороги
-export const SEG = 9000;           // длина отрезка «деревня + край»
+export const SEG = 15000;           // длина отрезка «деревня + край»
 export const VILLAGE_W = 2200;
 
 export const depthScale = (y) => 0.9 + 0.16 * (y - LANE_TOP) / (LANE_BOT - LANE_TOP);
@@ -44,7 +44,7 @@ export const villageX = (i) => i * SEG;
 // Дороги связаны переходами (граф). Выход в следующий край (и его босс) может быть на любой из них;
 // тогда основная дорога упирается в завал.
 export const SUB_BASE = WORLD_LEN + 6000;
-const AREA_STEP = 8000;
+const AREA_STEP = 11000;
 const AREA_NAMES = {
   up:   ['Гребень холма', 'Гать над топью', 'Горный карниз', 'Пепельный гребень', 'Мост над бездной'],
   down: ['Лесной овраг', 'Топкая низина', 'Ущелье', 'Выжженная балка', 'Нижний предел'],
@@ -58,13 +58,15 @@ export const LINKS = [];       // { a: {road, x}, b: {road, x} } — перех�
 export const EXIT = [];        // на какой дороге выход из края: 'm' или id дороги
 export const BOSS_AT = [];     // { road, x } — где стоит босс края
 export const wallX = (bi) => (bi + 1) * SEG - 800 - 250;  // завал на основной дороге
+const MIN_GAP = 1600;
+const biomeOf0 = (x) => Math.floor(x / SEG);
 BIOMES.forEach((B, bi) => {
   const r = seeded(97 + bi * 131);
-  const kinds = bi === 0 ? ['up', 'cave', 'side'] : ['up', 'down', 'side', 'cave'].sort(() => r() - 0.5).slice(0, bi % 2 ? 4 : 3);
+  const kinds = bi === 0 ? ['up', 'cave', 'side'] : ['up', 'down', 'side', 'cave'].sort(() => r() - 0.5).slice(0, 3);
   if (!kinds.some((k) => k !== 'cave')) kinds.push('side');
   const roads = kinds.map((kind, k) => {
     const idx = AREAS.length;
-    const A = { id: `a${bi}_${k}`, idx, bi, kind, level: LEVEL[kind], x0: SUB_BASE + idx * AREA_STEP, len: kind === 'cave' ? 3400 : 4400, name: AREA_NAMES[kind][bi], end: 'link' };
+    const A = { id: `a${bi}_${k}`, idx, bi, kind, level: LEVEL[kind], x0: SUB_BASE + idx * AREA_STEP, len: kind === 'cave' ? 5200 : 7600, name: AREA_NAMES[kind][bi], end: 'link' };
     AREAS.push(A); return A;
   });
   const through = roads.filter((A) => A.kind !== 'cave');
@@ -88,6 +90,17 @@ BIOMES.forEach((B, bi) => {
   // поперечные переходы между параллельными дорогами
   for (let i = 0; i + 1 < through.length; i++) LINKS.push({ a: { road: through[i].id, x: through[i].x0 + Math.round(through[i].len * (0.45 + r() * 0.15)) }, b: { road: through[i + 1].id, x: through[i + 1].x0 + Math.round(through[i + 1].len * (0.35 + r() * 0.15)) } });
   if (!exit) BOSS_AT[bi] = { road: 'm', x: (bi + 1) * SEG - 800 };
+  // не чаще одного перехода на экран: раздвигаем переходы на каждой дороге
+  const ends = LINKS.filter((L) => [L.a, L.b].some((e) => e.road === 'm' ? biomeOf0(e.x) === bi : roads.some((A) => A.id === e.road)));
+  const byRoad = {};
+  ends.forEach((L) => [L.a, L.b].forEach((e) => { if (e.road === 'm' ? biomeOf0(e.x) === bi : roads.some((A) => A.id === e.road)) (byRoad[e.road] ||= []).push(e); }));
+  for (const [road, list] of Object.entries(byRoad)) {
+    list.sort((a, b) => a.x - b.x);
+    const A = AREAS.find((a) => a.id === road);
+    const hi = road === 'm' ? mainB + 900 : A.x0 + A.len - 260;
+    for (let i = 1; i < list.length; i++) if (list[i].x - list[i - 1].x < MIN_GAP) list[i].x = list[i - 1].x + MIN_GAP;
+    for (let i = list.length - 1; i > 0; i--) if (list[i].x > hi) { list[i].x = hi; if (list[i].x - list[i - 1].x < MIN_GAP) list[i - 1].x = list[i].x - MIN_GAP; }
+  }
 });
 export const roadLevel = (road) => (road === 'm' ? 0 : AREAS.find((a) => a.id === road)?.level ?? 0);
 export const areaAt = (x) => (x >= SUB_BASE ? AREAS[Math.min(AREAS.length - 1, Math.floor((x - SUB_BASE) / AREA_STEP))] : null);

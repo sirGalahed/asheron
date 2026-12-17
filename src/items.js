@@ -68,6 +68,7 @@ export const AFFIX = {
   armor: { t: (v) => `+${v}% к броне`, roll: () => 10 + Math.round(Math.random() * 15) },
   speed: { t: (v) => `+${v}% к скорости бега`, roll: () => 6 + Math.round(Math.random() * 6) },
   leech: { t: (v) => `${v}% урона лечит героя`, roll: () => 2 + Math.round(Math.random() * 2) },
+  res:   { t: (v) => `+${v}% к сопротивлению урону`, roll: () => 4 + Math.round(Math.random() * 4) },
 };
 export const AFFIX_IDS = Object.keys(AFFIX);
 

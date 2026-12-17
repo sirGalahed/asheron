@@ -1,10 +1,12 @@
+import { CLASS_BUFF } from './buffs.js';
 // DOM-интерфейс в духе Diablo.
 import { CLASSES, CLASS_IDS, MAX_RANK, MAX_EXT } from './classes.js';
 import { RARITY, SLOTS, SLOT_NAMES, AFFIX, UNIQUE_BY_ID, EPOCH_BY_ID, STYLES, STYLE_NAMES, itemPower } from './items.js';
 import { BIOMES, SECRETS, diffName } from './world.js';
 import { randomName, cleanName } from './names.js';
+import { perksFor } from './perks.js';
 import { NET, sendChat, player, savePlayer } from './net.js';
-import { H, bus, stats, learnedSkills, skillIds, skillDefOf, canRank, canExt, extState, PERK, TIER_LVL, skillTier, tierOpen, respec, respecRefund, spentPoints, equip, unequip, repairCost, refreshShop, save, BAG_SIZE, sellPrice, canEquip } from './state.js';
+import { H, bus, stats, learnedSkills, skillIds, skillDefOf, canRank, canExt, canPerk, respec, respecRefund, spentPoints, equip, unequip, repairCost, refreshShop, save, BAG_SIZE, sellPrice, canEquip } from './state.js';
 import { itemIcon, skillIcon, ART } from './tex.js';
 import { G } from './game.js';
 import { toggleSound, soundOn, sfx } from './audio.js';
@@ -21,7 +23,7 @@ export function initUI() {
   hud.innerHTML = `
     <div class="orb hp"><i class="neck"></i><div class="liq"><div class="fill"><i class="wave"></i><i class="b b1"></i><i class="b b2"></i><i class="b b3"></i><i class="b b4"></i><i class="b b5"></i><i class="b b6"></i></div></div><div class="glass"></div><i class="ring"></i><span class="val"></span><b class="pot" title="Зелья лечения"></b></div>
     <div class="mid">
-      <div class="xp"><i></i><span></span></div><b class="lvlb" title="Уровень героя"></b>
+      <div class="xp"><i></i><span></span></div><b class="lvlb" title="Уровень героя"></b><div id="stk"><i></i><b>0</b><span></span></div>
       <div class="bar">${[0, 1, 2, 3, 4].map((i) => `<button class="slot" data-slot="${i}"><img alt=""><i class="cd"></i><em>${i + 1}</em></button>`).join('')}</div>
       <div class="btns">
         <button id="b-inv" class="ib" title="Сумка (I)" aria-label="Сумка"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M11 10c0-4 2-6 5-6s5 2 5 6" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M6 12h20l-2 15H8z" fill="currentColor" opacity=".9"/><path d="M6 12h20" stroke="#2a1a0a" stroke-width="1.5"/><rect x="13" y="16" width="6" height="5" rx="1" fill="#2a1a0a"/></svg></button>
@@ -29,6 +31,7 @@ export function initUI() {
         <button id="b-plus" class="plus" title="Есть очки навыков" hidden>+</button>
         <button id="b-snd" class="ib" title="Звук и музыка" aria-label="Звук и музыка"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M12 22V8l13-3v14" fill="none" stroke="currentColor" stroke-width="2.6"/><ellipse cx="9" cy="22" rx="4" ry="3.2" fill="currentColor"/><ellipse cx="22" cy="19" rx="4" ry="3.2" fill="currentColor"/></svg></button>
         <button id="b-tp" class="ib" title="Портал в деревню (T)" aria-label="Портал в деревню"><svg viewBox="0 0 32 32" aria-hidden="true"><ellipse cx="16" cy="25" rx="11" ry="3.5" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M10 25V12a6 6 0 0 1 12 0v13" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M16 8v12M12 14h8" stroke="currentColor" stroke-width="2"/></svg></button>
+        <button id="b-menu" class="ib" title="Главное меню" aria-label="Главное меню"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M7 5h13v22H7z" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M20 5l6 3v19l-6-3" fill="currentColor" opacity=".85"/><circle cx="17" cy="16" r="1.6" fill="currentColor"/></svg></button>
         <button id="b-chat" class="ib" title="Чат (Enter)" aria-label="Чат"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M5 7h22v14H14l-6 5v-5H5z" fill="currentColor"/><path d="M10 12h12M10 16h8" stroke="#2a1a0a" stroke-width="2"/></svg></button>
       </div>
     </div>
@@ -41,6 +44,7 @@ export function initUI() {
   $('#prompt').onclick = () => G.scene?.tryInteract();
   $('#b-chat').onclick = () => openChat();
   $('#b-tp').onclick = () => G.scene?.townPortal();
+  $('#b-menu').onclick = () => window.__toMenu?.();
   initChat();
   addEventListener('keydown', (e) => {
     if (e.target?.tagName === 'INPUT') return;
@@ -77,6 +81,13 @@ function renderHud(d) {
   $('.xp i').style.width = `${(d.xp / d.need) * 100}%`;
   $('.xp span').textContent = `${d.xp} / ${d.need}`;
   $('.lvlb').textContent = d.level;
+  if (d.stk) {
+    const k = $('#stk'), B = CLASS_BUFF[H.s.cls];
+    if (k.dataset.cls !== H.s.cls) { k.dataset.cls = H.s.cls; k.style.setProperty('--c', B.col); k.querySelector('span').textContent = B.n; k.title = `${B.n}. ${B.d} Максимум ${B.max}. Спадает вне боя.`; }
+    k.querySelector('b').textContent = d.stk.n;
+    k.style.setProperty('--p', `${(d.stk.v / d.stk.max) * 100}%`);
+    k.classList.toggle('on', d.stk.n > 0); k.classList.toggle('full', d.stk.n >= d.stk.max); k.classList.toggle('fade', d.stk.idle > 4);
+  }
   document.querySelectorAll('#hud .slot').forEach((b, i) => {
     const c = d.cds[i], im = b.querySelector('img');
     if (!c) { im.removeAttribute('src'); b.classList.add('empty'); b.querySelector('.cd').style.height = '0'; return; }
@@ -157,7 +168,7 @@ export function showClassSelect(onPick) {
 
 // ---------- повышение уровня ----------
 function showLevelUp() {
-  const avail = skillIds().filter((id) => H.s.skills[id].r === 0 && tierOpen(skillTier(id)));
+  const avail = skillIds().filter((id) => H.s.skills[id].r === 0);
   if (!avail.length) { pendingLevelUps = 0; return; }
   const pick2 = avail.sort(() => Math.random() - 0.5).slice(0, 2);
   const m = open('levelup', `
@@ -194,66 +205,45 @@ function statLine(id, k) {
 }
 
 // ---------- дерево навыков ----------
-let respecArm = false, skSel = null;
-const ROMAN = ['I', 'II', 'III', 'IV'];
-const perkText = (t) => t.replace(/ за ранг/g, ' (×2)');
+let respecArm = false;
 export function openSkills() {
   const s = H.s, learned = learnedSkills().length;
-  const ids = skillIds();
-  const canLearn = (id) => !s.skills[id].r && tierOpen(skillTier(id)) && (learned >= 5 || s.freeLearn) && s.points > 0;
-  const node = (id) => {
-    const k = s.skills[id], d = sdef(id), open = tierOpen(skillTier(id));
-    const st = k.r ? 'taken' : canLearn(id) ? 'open' : 'locked';
-    const ext = (i) => {
-      const es = extState(id, i), can = es === 'open' && s.points > 0;
-      return `<button class="pk ${es} ${can ? 'can' : ''} ${skSel?.id === id && skSel.n === i ? 'sel' : ''}" data-pk="${id}:${i}" title="${esc(d.exts[i][0])}"><i></i></button>`;
-    };
-    return `<div class="srow2 ${open ? '' : 'shut'}">
-      <button class="sn ${st} ${skSel?.id === id && skSel.n === 's' ? 'sel' : ''}" data-sn="${id}" title="${esc(d.name)}"><img src="${skillIcon(id, d.color)}" alt=""><em>${k.r ? `${k.r}/${MAX_RANK}` : ''}</em>${s.bar.includes(id) ? '<u>' + (s.bar.indexOf(id) + 1) + '</u>' : ''}</button>
-      <span class="ln a"></span>${ext(0)}<span class="fork"><span class="ln b"></span><span class="ln c"></span></span>
-      <span class="pair">${ext(1)}${ext(2)}</span>
-      <b class="snm">${esc(d.name)}</b>
+  const canLearn = (id) => !s.skills[id].r && (learned >= 5 || s.freeLearn) && s.points > 0;
+  const card = (id) => {
+    const k = s.skills[id], d = sdef(id), has = k.r > 0;
+    k.p ||= [null, null, null];
+    const exts = d.exts.map(([nm, t], i) => {
+      const full = k.e[i] >= MAX_EXT, chosen = k.p[i];
+      const perks = full ? perksFor(d.exts[i]).map((P, j) => {
+        const st = chosen === j ? 'taken' : chosen === 0 || chosen === 1 ? 'barred' : canPerk(id, i) ? 'open' : 'wait';
+        return `<button class="perk ${st}" data-perk="${id}:${i}:${j}" ${st === 'open' ? '' : 'disabled'}><b>${st === 'barred' ? '✕ ' : st === 'taken' ? '✦ ' : '◆ '}${esc(P.n)}</b><span>${esc(P.d)}</span></button>`;
+      }).join('') : '';
+      return `<div class="ext ${full ? 'full' : ''}"><div class="eh"><b>${esc(nm)}</b>${pips(k.e[i], MAX_EXT)}${has && k.e[i] < MAX_EXT ? `<button class="up" data-ext="${id}:${i}" ${canExt(id, i) ? '' : 'disabled'} aria-label="Улучшить">+</button>` : ''}</div>
+        <p>${esc(t)}</p>${full ? `<div class="perks"><small>Перк на 3/3 — выберите один, второй закроется:</small>${perks}</div>` : ''}</div>`;
+    }).join('');
+    return `<div class="sk ${has ? '' : 'off'}">
+      <div class="skh"><img src="${skillIcon(id, d.color)}" alt=""><div><b>${esc(d.name)}</b><span>${esc(d.desc)}</span>${has ? `<small>${statLine(id, k)}</small>` : ''}</div>
+        <div class="skr">${has ? `${pips(k.r, MAX_RANK)}<button class="up" data-rank="${id}" ${canRank(id) ? '' : 'disabled'} aria-label="Повысить ранг">+</button>` : canLearn(id) ? `<button data-learn="${id}">Изучить · 1 очко</button>` : `<span class="why">${learned < 5 && !s.freeLearn ? 'Откроется при выборе на новом уровне' : 'Нужно очко навыков'}</span>`}</div></div>
+      ${has ? `<div class="bslots">На панель: ${s.bar.map((b, i) => `<button class="bslot ${b === id ? 'on' : ''}" data-slot="${id}:${i}">${i + 1}</button>`).join('')}</div>` : ''}
+      <div class="exts">${exts}</div>
     </div>`;
-  };
-  const tiers = [0, 1, 2, 3].map((t) => `<section class="tier ${tierOpen(t) ? '' : 'shut'}">
-      <h4><span>Круг ${ROMAN[t]}</span><small>${tierOpen(t) ? 'открыт' : `откроется на ${TIER_LVL[t]} ур.`}</small></h4>
-      ${ids.slice(t * 2, t * 2 + 2).map(node).join('')}</section>`).join('');
-  const info = () => {
-    if (!skSel) return `<p class="hint">Нажмите на навык или перк. Перки: сначала «Усиление» (со 2-го ранга навыка), затем одна из двух ветвей — вторая закроется.</p>`;
-    const { id, n } = skSel, k = s.skills[id], d = sdef(id);
-    if (n === 's') {
-      const tOpen = tierOpen(skillTier(id));
-      let act = '';
-      if (!k.r) act = canLearn(id) ? '<button data-do="learn">Изучить · 1 очко</button>' : `<span class="why">${!tOpen ? `Круг откроется на ${TIER_LVL[skillTier(id)]} ур.` : learned < 5 && !s.freeLearn ? 'Изучается при выборе на новом уровне' : 'Нужно очко навыков'}</span>`;
-      else {
-        act = `<button data-do="rank" ${canRank(id) ? '' : 'disabled'}>Ранг ${k.r}/${MAX_RANK}${k.r < MAX_RANK ? ' · +1' : ''}</button>`;
-        act += `<span class="put">На панель: ${s.bar.map((b, i) => `<button class="bs ${b === id ? 'on' : ''}" data-put="${i}">${i + 1}</button>`).join('')}</span>`;
-      }
-      return `<div class="si"><img src="${skillIcon(id, d.color)}" alt=""><div><b>${esc(d.name)}</b><span>${esc(d.desc)}</span><small>${k.r ? statLine(id, k) : statLine(id, { r: 1, e: [0, 0, 0] })}</small></div><div class="acts">${act}</div></div>`;
-    }
-    const es = extState(id, n), [nm, t] = d.exts[n];
-    const why = { taken: '<span class="ok">Взято</span>', barred: '<span class="why">Закрыто: выбрана другая ветвь</span>', locked: `<span class="why">${!k.r ? 'Сначала изучите навык' : n === 0 ? 'Нужен 2-й ранг навыка' : 'Сначала возьмите «Усиление»'}</span>` }[es]
-      || `<button data-do="perk" ${s.points > 0 ? '' : 'disabled'}>Взять · 1 очко</button>`;
-    return `<div class="si"><span class="pkbig ${es}"><i></i></span><div><b>${n === 0 ? 'Усиление' : `Ветвь ${n === 1 ? 'А' : 'Б'}`}: ${esc(nm)}</b><span>${esc(perkText(t))}</span><small>${esc(d.name)}${n > 0 ? ' · взять можно только одну ветвь' : ''}</small></div><div class="acts">${why}</div></div>`;
   };
   const html = `
     <header><h2>Навыки · ${CLASSES[s.cls].name}</h2><span class="pts">Очки: <b>${s.points}</b></span><button data-close class="x" aria-label="Закрыть">✕</button></header>
-    <div class="d4tree">${tiers}</div>
-    <div class="skinfo">${info()}</div>
+    <div class="skills2">${skillIds().map(card).join('')}</div>
     <footer><button class="ghost danger" id="respec" ${respecRefund() ? '' : 'disabled'}>${respecArm ? `Точно сбросить? Вернётся ${respecRefund()} очк.` : `Сбросить все навыки (${respecRefund()} очк.)`}</button><button data-close>Готово</button></footer>`;
-  const keep = modal === 'skills' ? document.querySelector('#modal .d4tree')?.scrollTop || 0 : 0;
+  const keep = modal === 'skills' ? document.querySelector('#modal .skills2')?.scrollTop || 0 : 0;
   const m = open('skills', html, 'wide skillsm');
-  $('.d4tree', m).scrollTop = keep;
-  m.querySelectorAll('[data-sn]').forEach((b) => (b.onclick = () => { skSel = { id: b.dataset.sn, n: 's' }; openSkills(); }));
-  m.querySelectorAll('[data-pk]').forEach((b) => (b.onclick = () => { const [id, i] = b.dataset.pk.split(':'); skSel = { id, n: +i }; openSkills(); }));
-  const act = (sel, fn) => { const b = $(sel, m); if (b) b.onclick = () => { fn(); save(); openSkills(); }; };
-  act('[data-do="learn"]', () => { const id = skSel.id, k = s.skills[id]; if (!canLearn(id)) return; k.r = 1; k.bought = true; s.points--; const i = s.bar.indexOf(null); if (i >= 0) s.bar[i] = id; });
-  act('[data-do="rank"]', () => { const id = skSel.id; if (canRank(id)) { s.skills[id].r++; s.points--; } });
-  act('[data-do="perk"]', () => { const { id, n } = skSel; if (canExt(id, n)) { s.skills[id].e[n] = PERK; s.points--; } });
-  m.querySelectorAll('[data-put]').forEach((b) => (b.onclick = () => { const id = skSel.id, i = +b.dataset.put, j = s.bar.indexOf(id); if (j >= 0) s.bar[j] = s.bar[i]; s.bar[i] = id; save(); openSkills(); }));
+  $('.skills2', m).scrollTop = keep;
+  const re = () => { save(); openSkills(); };
+  m.querySelectorAll('[data-learn]').forEach((b) => (b.onclick = () => { const id = b.dataset.learn, k = s.skills[id]; if (!canLearn(id)) return; k.r = 1; k.bought = true; s.points--; const i = s.bar.indexOf(null); if (i >= 0) s.bar[i] = id; re(); }));
+  m.querySelectorAll('[data-rank]').forEach((b) => (b.onclick = () => { const id = b.dataset.rank; if (canRank(id)) { s.skills[id].r++; s.points--; re(); } }));
+  m.querySelectorAll('[data-ext]').forEach((b) => (b.onclick = () => { const [id, i] = b.dataset.ext.split(':'); if (canExt(id, +i)) { s.skills[id].e[+i]++; s.points--; re(); } }));
+  m.querySelectorAll('[data-perk]').forEach((b) => (b.onclick = () => { const [id, i, j] = b.dataset.perk.split(':'); if (canPerk(id, +i)) { const k = s.skills[id]; k.p ||= [null, null, null]; k.p[+i] = +j; s.points--; toast(`Перк: ${perksFor(sdef(id).exts[+i])[+j].n}`); re(); } }));
+  m.querySelectorAll('[data-slot]').forEach((b) => (b.onclick = () => { const [id, i] = b.dataset.slot.split(':'); const j = s.bar.indexOf(id); if (j >= 0) s.bar[j] = s.bar[+i]; s.bar[+i] = id; re(); }));
   $('#respec', m).onclick = () => {
     if (!respecArm) { respecArm = true; openSkills(); setTimeout(() => { if (respecArm) { respecArm = false; if (modal === 'skills') openSkills(); } }, 4000); return; }
-    respecArm = false; skSel = null; respec(); bus.emit('respec'); save(); toast('Навыки сброшены. Вложите очки, чтобы изучить их заново.'); openSkills();
+    respecArm = false; respec(); bus.emit('respec'); save(); toast('Навыки сброшены. Вложите очки, чтобы изучить их заново.'); openSkills();
   };
 }
 const pips = (n, max) => Array.from({ length: max }, (_, i) => `<i class="${i < n ? 'on' : ''}"></i>`).join('');
@@ -305,7 +295,7 @@ export function openInventory() {
         ${slot('helm')}${slot('weapon')}${slot('chest')}${slot('gloves')}${hasShield ? slot('shield') : '<div class="eq e-shield"></div>'}${slot('boots')}
         <div class="fig">${invPortrait ? `<img src="${invPortrait}" alt="Герой">` : ''}</div>
         <div class="st2">
-          <span>❤ <b>${st.maxHp}</b></span><span>✦ <b>${st.maxMana}</b></span><span>⚔ <b>${st.min}–${st.max}</b></span><span>⛨ <b>${st.armor}</b></span><span>Крит <b>${Math.round(st.crit * 100)}%</b></span>${st.dmgMul > 1 ? `<span>Урон <b>+${Math.round((st.dmgMul - 1) * 100)}%</b></span>` : ''}${st.cdr ? `<span>Перезар. <b>−${Math.round(st.cdr * 100)}%</b></span>` : ''}
+          <span>❤ <b>${st.maxHp}</b></span><span>✦ <b>${st.maxMana}</b></span><span>⚔ <b>${st.min}–${st.max}</b></span><span>⛨ <b>${st.armor}</b></span><span>Сопр. <b>${Math.round(st.res * 100)}%</b></span><span>Крит <b>${Math.round(st.crit * 100)}%</b></span>${st.dmgMul > 1 ? `<span>Урон <b>+${Math.round((st.dmgMul - 1) * 100)}%</b></span>` : ''}${st.cdr ? `<span>Перезар. <b>−${Math.round(st.cdr * 100)}%</b></span>` : ''}
           <span class="pages">Записки: ${s.pages.length}/${SECRETS.length}${s.pages.length ? ' · <button class="link" id="readp">читать</button>' : ''}</span>
         </div>
       </div>
