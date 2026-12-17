@@ -7,3 +7,7 @@ mkdirSync('dist', { recursive: true });
 writeFileSync('dist/index.html', html);
 if (!existsSync('dist/art.js')) writeFileSync('dist/art.js', 'window.ASH_ART = window.ASH_ART || {};\n');
 console.log('ok', (html.length / 1024).toFixed(0) + ' KB');
+
+// список музыкальных файлов для клиента
+import { readdirSync as _rd, writeFileSync as _wf, existsSync as _ex } from 'node:fs';
+if (_ex('dist/music')) _wf('dist/music/index.json', JSON.stringify(_rd('dist/music').filter((f) => f.endsWith('.mp3')).map((f) => f.replace(/\.mp3$/, ''))));

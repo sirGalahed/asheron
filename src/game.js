@@ -189,8 +189,8 @@ export class GameScene extends Phaser.Scene {
     if (vi === 0) { this.gateImg = put('gate', x0 + 170, by + 10, 1); if (ART().b_gate) this.gateImg.setScale(560 / this.gateImg.texture.getSourceImage().height); }
     put('elder', x0 + 640, by, 0.95); put('shop', x0 + 1060, by, 0.95);
     put('smith', x0 + 1480, by, 0.95); put('inn', x0 + 1880, by, 0.95);
-    const wp = put('waypoint', x0 + 2120, by + 6, ART().b_waypoint ? 0.75 : 1);
-    if (vi > 0) wp.setTint([0xffffff, 0xc8f0c0, 0xd8e8ff, 0xffc0a0, 0xd8c0ff][vi]);
+    const wp = put('waypoint', x0 + 2120, by + 6, ART()[`b_waypoint_${vi}`] ? 0.62 : ART().b_waypoint ? 0.75 : 1);
+    if (vi > 0 && !ART()[`b_waypoint_${vi}`]) wp.setTint([0xffffff, 0xc8f0c0, 0xd8e8ff, 0xffc0a0, 0xd8c0ff][vi]);
     if (!ART()[`b_shop_${vi}`]) { const st = put('stall', x0 + 1210, by + 16, 0.9); if (vi > 0) st.setTint([0, 0xb0c090, 0xc0d0f0, 0xd09070, 0xb0a0d0][vi]); }
     if (!ART()[`b_smith_${vi}`]) put('anvil', x0 + 1600, by + 22, 0.9);
     const lamp = [0xffb060, 0xc8f07a, 0xffc890, 0xff6a20, 0xa080ff][vi];
@@ -650,7 +650,9 @@ export class GameScene extends Phaser.Scene {
     const rig = this.textures.exists(ak) ? new Puppet(this, x, y, ak, h, { fly: def.fly }) : new Rig(this, x, y, def.look, def.scale);
     if (def.tint && !this.textures.exists(ak)) { rig.tintAll = def.tint; rig.restoreTint(); }
     rig.face(-1);
-    const hpK = 1 + 0.16 * (lvl - 1), dK = 1 + 0.1 * (lvl - 1);
+    // сложность: с «Кошмара» враги намного крепче и злее, каждая следующая — ещё сильнее
+    const df = H.s.diff || 0, dHp = df ? 2.5 * Math.pow(2.4, df - 1) : 1, dDm = df ? 1.6 * Math.pow(1.7, df - 1) : 1;
+    const hpK = (1 + 0.16 * (lvl - 1)) * dHp, dK = (1 + 0.1 * (lvl - 1)) * dDm;
     const e = {
       type, def, rig, lvl, x, y,
       hp: Math.round(def.hp * hpK * (def.champ ? 6 : def.elite ? 1.6 : 1)), maxHp: Math.round(def.hp * hpK * (def.champ ? 6 : def.elite ? 1.6 : 1)), dmg: def.dmg * dK,
@@ -823,6 +825,9 @@ export class GameScene extends Phaser.Scene {
     const sx = this.cameras.main.scrollX;
     const set = this.sets[this.curKey];
     set?.layers.forEach((l) => (l.s.tilePositionX = (sx * l.f) / (l.s.tileScaleX || 1)));
+    // силуэты переднего плана не мешают в деревне
+    const fgA = this.hero && inVillage(this.hero.x) && !this.area ? 0 : 0.96;
+    set?.layers.forEach((l) => { if (l.fg && l.s.visible && Math.abs(l.s.alpha - fgA) > 0.01 && !this.tweens.isTweening(l.s)) l.s.alpha += (fgA - l.s.alpha) * 0.08; });
     this.lights.forEach((g, i) => g.setAlpha(0.3 + Math.sin(this.time.now / 300 + i) * 0.06));
   }
 
@@ -1042,7 +1047,7 @@ export class GameScene extends Phaser.Scene {
     e.rig.die(); e.bar.destroy(); sfx.kill();
     this.procEvent('kill', e); this.stk.add('kill');
     const s = H.s, C = cls();
-    this.gainXp(Math.round(e.def.xp * (1 + 0.15 * (e.lvl - 1))));
+    this.gainXp(Math.round(e.def.xp * (1 + 0.15 * (e.lvl - 1)) * (1 + 0.6 * (H.s.diff || 0))));
     this.dropLoot(e.x, e.y, 'gold', rint(1, 4) * e.lvl + (e.def.boss ? 120 * (biomeOf(e.x) + 1) : 0));
     this.corpses.push({ x: e.x, y: e.y, maxHp: e.maxHp, t: 12 });
     if (this.corpses.length > 12) this.corpses.shift();

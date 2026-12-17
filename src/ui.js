@@ -39,6 +39,10 @@ export function initUI() {
   $('#b-inv').onclick = () => openInventory();
   $('#b-sk').onclick = () => openSkills();
   $('#b-plus').onclick = () => openSkills();
+  // растровые значки кнопок панели
+  [['b-inv', 'ui_bag'], ['b-sk', 'ui_tree'], ['b-snd', 'ui_music'], ['b-tp', 'ui_tp'], ['b-menu', 'ui_menu'], ['b-chat', 'ui_chat'], ['b-plus', 'ui_plus']].forEach(([id, k]) => {
+    const b = document.getElementById(id); if (b && ART()[k]) { b.innerHTML = `<img src="${ART()[k]}" alt="">`; b.classList.add('rast'); }
+  });
   const snd = $('#b-snd'); snd.classList.toggle('off', !soundOn()); snd.onclick = () => snd.classList.toggle('off', !toggleSound());
   hud.querySelectorAll('.slot').forEach((b) => (b.onclick = () => openSkills()));
   $('#prompt').onclick = () => G.scene?.tryInteract();

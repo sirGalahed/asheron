@@ -82,7 +82,10 @@ export class Rig {
     if (slot === 'chest') { if (skirtKey && this.scene.textures.exists(skirtKey)) fit(this.skirt.setTexture(skirtKey).setVisible(true), 'skirt'); else this.skirt.setVisible(false); }
     const part = { helm: 'head', chest: 'torso', gloves: 'farm', boots: 'shin' }[slot];
     const set = (c) => { if (key) fit(c.gear.setTexture(key).setVisible(true), part); else c.gear.setVisible(false); };
-    if (slot === 'helm') set(this.head);
+    if (slot === 'helm') { // шлем по размеру головы: уменьшаем вокруг центра головы
+      set(this.head);
+      if (key) { const g = this.head.gear, p = PART.head, HS = 0.8; g.setScale(g.scaleX * HS); g.y = (p.py - p.h * 0.45) * (HS - 1); }
+    }
     if (slot === 'chest') set(this.torso);
     if (slot === 'gloves') { set(this.farmF); set(this.farmB); this.farmB.gear.setTint(0xb8b0a8); }
     if (slot === 'boots') { set(this.shinF); set(this.shinB); this.shinB.gear.setTint(0xb8b0a8); }

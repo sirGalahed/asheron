@@ -12,6 +12,7 @@ export function audioInit() {
   musBus = ctx.createGain(); musBus.gain.value = 0.2;
   verb = ctx.createConvolver(); verb.buffer = impulse(2.4);
   const vg = ctx.createGain(); vg.gain.value = 0.35; verb.connect(vg); vg.connect(master);
+  fetch('music/index.json').then((r) => r.json()).then((l) => { FM.list = l; const c = FM.cur; if (c && !l.includes(c)) { FM.bad[c] = 1; synthLevel(true); } }).catch(() => { FM.list = []; synthLevel(true); });
   FM.bus = ctx.createGain(); FM.bus.gain.value = 1; FM.bus.connect(master);
   sfxBus.connect(master); musBus.connect(master); musBus.connect(verb); sfxBus.connect(verb);
   try { enabled = localStorage.getItem('asheron-sound') !== 'off'; } catch (e) { /* нет */ }
@@ -131,6 +132,7 @@ const TRACK = ['forest', 'swamp', 'mountains', 'ash', 'edge'];
 const FM = { el: {}, g: {}, bad: {}, cur: null, live: false, bus: null };
 function fileTrack(name) {
   if (FM.el[name] || FM.bad[name]) return FM.el[name];
+  if (FM.list && !FM.list.includes(name)) { FM.bad[name] = 1; return null; }
   const el = new Audio(); el.loop = true; el.preload = 'auto'; el.src = `music/${name}.mp3`;
   const g = ctx.createGain(); g.gain.value = 0;
   try { ctx.createMediaElementSource(el).connect(g); } catch (e) { FM.bad[name] = 1; return null; }

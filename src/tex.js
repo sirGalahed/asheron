@@ -31,7 +31,7 @@ const CLOTH = [
 
 export const LOOKS = {
   barbarian:   { skin: '#e2b48e', skinD: '#b98262', cloth: '#7a3b2e', clothD: '#4c2219', pants: '#4a3a2a', hair: '#3a2416', head: 'human' },
-  amazon:      { skin: '#e8bf98', skinD: '#b98a66', cloth: '#7a5a34', clothD: '#4e3820', pants: '#6a4a2a', hair: '#e8c870', head: 'human' },
+  amazon:      { skin: '#7a4a30', skinD: '#5a321e', cloth: '#8a6a2a', clothD: '#5a4018', pants: '#6a4a2a', hair: '#1a1210', head: 'human' },
   sorceress:   { skin: '#ecc8a8', skinD: '#ba9272', cloth: '#8a1a2a', clothD: '#4a0c16', pants: '#6a1422', hair: '#140c10', head: 'human', robe: true },
   paladin:     { skin: '#e0b08a', skinD: '#b07e5e', cloth: '#e8e2d4', clothD: '#a8a08e', pants: '#5a5a60', hair: '#6a4a2a', head: 'human' },
   necromancer: { skin: '#d8d0c8', skinD: '#9a928a', cloth: '#22202a', clothD: '#0e0c12', pants: '#1a181e', hair: '#0e0c10', head: 'human' },

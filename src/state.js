@@ -44,7 +44,7 @@ export function newHero(clsId) {
   };
 }
 
-export function xpNeed(l) { return Math.round(60 * Math.pow(l, 1.55)); }
+export function xpNeed(l) { return Math.round(80 * Math.pow(l, 1.75)); } // медленнее, особенно на высоких уровнях
 
 // Свойства надетых вещей (кроме сломанных)
 export function equipped(s = H.s) { return SLOTS.map((sl) => s.equip[sl]).filter((it) => it && it.dur > 0); }

@@ -475,8 +475,8 @@ body.portrait .btns .ib{width:50px;height:50px;min-height:0}
 @media (max-width:700px){.exts{grid-template-columns:1fr}.skh{grid-template-columns:44px minmax(0,1fr)}.skh img{width:44px;height:44px}.skr{grid-column:1/-1}}
 
 /* ---- v0.7: растровая панель (Flux) на широких экранах: шары в гнёздах, навыки в рамках ---- */
-body:not(.portrait){--hw:min(98vw,112vh);--hudh:calc(var(--hw) * .2148 * .8)}
-body:not(.portrait) #hud{display:block;left:50%;right:auto;width:var(--hw);height:auto;aspect-ratio:1536/330;transform:translateX(-50%);padding:0;background:url(img/hud_bar.png) center/100% 100% no-repeat!important;filter:drop-shadow(0 -6px 18px #000c)}
+body:not(.portrait){--hw:min(74vw,84vh);--hudh:calc(var(--hw) * .2148 * .8)}
+body:not(.portrait) #hud{display:block;left:50%;right:auto;bottom:calc(var(--hw) * -.022)!important;width:var(--hw);height:auto;aspect-ratio:1536/330;transform:translateX(-50%);padding:0;background:url(img/hud_bar.png) center/100% 100% no-repeat!important;filter:drop-shadow(0 -6px 18px #000c)}
 body:not(.portrait) #hud .orb{position:absolute;top:46.06%;width:9.6%;height:auto;aspect-ratio:1;transform:translate(-50%,-50%)}
 body:not(.portrait) #hud .orb.hp{left:11.52%} body:not(.portrait) #hud .orb.mp{left:88.48%}
 body:not(.portrait) #hud .orb .neck,body:not(.portrait) #hud .orb .ring{display:none}
@@ -566,6 +566,14 @@ body:not(.portrait) #hud .btns .ib{width:calc(var(--hw) * .032);height:calc(var(
 #stk.full i{box-shadow:0 0 0 2px #000,0 0 0 3px #ffd86a,0 0 14px var(--c)}
 #stk.fade{filter:saturate(.5) brightness(.8)}
 body:not(.portrait) #stk{left:11%;bottom:calc(100% - 4px)}
+
+/* растровые кнопки панели */
+#hud .btns button.rast{padding:0!important;border:none!important;background:none!important;box-shadow:0 2px 6px #000a!important;border-radius:4px;overflow:hidden}
+#hud .btns button.rast img{display:block;width:100%;height:100%;object-fit:cover}
+#hud .btns button.rast:hover{filter:brightness(1.25) drop-shadow(0 0 6px #ffd23a88)}
+#hud .btns button.rast.off img{filter:grayscale(1) brightness(.55)}
+#hud .btns #b-plus.rast{width:calc(var(--hw) * .032);height:calc(var(--hw) * .032);min-width:34px;min-height:34px;animation:pulse 1.4s ease-in-out infinite}
+body.portrait #hud .btns button.rast{width:44px;height:44px}
 </style>
 <div id="app">
   <div id="stage">
