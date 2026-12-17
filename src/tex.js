@@ -952,6 +952,21 @@ export function fgTexture(scene, key, B, kind) {
     const list = FG_SETS[kind === 'cave' ? 'cave' : B.id] || FG_SETS.forest;
     const sil = kind === 'cave' ? '#07060a' : shade(B.trunk, 0.55), rim = '#' + (B.haze >>> 0).toString(16).padStart(6, '0');
     const n = 3, slot = w / n;
+    // растровые предметы переднего плана (Flux): fg_<край>_<i>, затемнённые как силуэты с лёгким цветом
+    const setId = kind === 'cave' ? 'cave' : B.id;
+    const rast = [0, 1, 2, 3].map((i) => `fg_${setId}_${i}`).filter((k) => scene.textures.exists(k));
+    if (rast.length) {
+      for (let k = 0; k < n; k++) {
+        const src = scene.textures.get(rast[Math.floor(rnd() * rast.length)]).getSourceImage();
+        const hh = (230 + rnd() * 120), ww = src.width * hh / src.height;
+        const x = slot * k + slot * (0.25 + rnd() * 0.5) - ww / 2;
+        const flip = rnd() < 0.5;
+        c.save(); c.filter = 'blur(1.2px) brightness(0.42) saturate(0.75)';
+        if (flip) { c.translate(x + ww, 0); c.scale(-1, 1); c.drawImage(src, 0, h - hh + 6, ww, hh); } else c.drawImage(src, x, h - hh + 6, ww, hh);
+        c.restore();
+      }
+      return;
+    }
     for (let k = 0; k < n; k++) {
       const name = list[Math.floor(rnd() * list.length)];
       const x = slot * k + slot * (0.3 + rnd() * 0.4), s = 1.4 + rnd() * 0.45, base = h - 4;

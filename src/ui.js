@@ -43,6 +43,14 @@ export function initUI() {
   [['b-inv', 'ui_bag'], ['b-sk', 'ui_tree'], ['b-snd', 'ui_music'], ['b-tp', 'ui_tp'], ['b-menu', 'ui_menu'], ['b-chat', 'ui_chat'], ['b-plus', 'ui_plus']].forEach(([id, k]) => {
     const b = document.getElementById(id); if (b && ART()[k]) { b.innerHTML = `<img src="${ART()[k]}" alt="">`; b.classList.add('rast'); }
   });
+  // низкий экран (телефон лёжа): кнопки уезжают наверх, чтобы не закрывать бой
+  const btns = $('#hud .btns'), home = btns.parentElement;
+  const placeBtns = () => {
+    const low = innerWidth > innerHeight && innerHeight < 560;
+    if (low && btns.parentElement !== document.body) { document.body.appendChild(btns); btns.classList.add('topbtns'); }
+    if (!low && btns.parentElement !== home) { home.appendChild(btns); btns.classList.remove('topbtns'); }
+  };
+  placeBtns(); addEventListener('resize', placeBtns); addEventListener('orientationchange', () => setTimeout(placeBtns, 150));
   const snd = $('#b-snd'); snd.classList.toggle('off', !soundOn()); snd.onclick = () => snd.classList.toggle('off', !toggleSound());
   hud.querySelectorAll('.slot').forEach((b) => (b.onclick = () => openSkills()));
   $('#prompt').onclick = () => G.scene?.tryInteract();

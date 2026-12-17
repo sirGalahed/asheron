@@ -97,8 +97,13 @@ export class GameScene extends Phaser.Scene {
     bus.emit('ready');
   }
 
+  // герой: цельный спрайт класса (как у торговцев), иначе кукла
+  heroRig(x, y, cls) {
+    const k = `herosp_${cls}`;
+    return this.textures.exists(k) ? new Puppet(this, x, y, k, 262, { facesLeft: false }) : new Rig(this, x, y, cls, 1.12);
+  }
   makeHero(x, y) {
-    this.hero = new Rig(this, x, y, H.s.cls, 1.12);
+    this.hero = this.heroRig(x, y, H.s.cls);
     this.applyGear();
   }
 
@@ -237,6 +242,7 @@ export class GameScene extends Phaser.Scene {
     return g;
   }
   dressRig(r, g) {
+    if (!r.setGear) return; // спрайт без куклы
     const ok = (k) => (typeof k === 'string' && /^g_[a-z]+_[0-5]$/.test(k) && this.textures.exists(k) ? k : null);
     r.setWeapon(ok(g.w)); r.setShield(ok(g.s));
     ['helm', 'chest', 'gloves', 'boots'].forEach((sl) => r.setGear(sl, ok(g[sl]), sl === 'chest' ? ok(g.sk) : null));
@@ -255,6 +261,7 @@ export class GameScene extends Phaser.Scene {
 
   // Портрет героя для окна снаряжения: та же кукла с той же одеждой, снятая в текстуру
   heroPortrait(cb) {
+    if (ART()[`herosp_${H.s.cls}`]) { cb(ART()[`herosp_${H.s.cls}`]); return; }
     try {
       const r = new Rig(this, 0, 0, H.s.cls, 1.12);
       this.dressRig(r, this.gearKeys(H.s.equip));
@@ -290,7 +297,7 @@ export class GameScene extends Phaser.Scene {
       let gh = this.ghosts.get(id);
       if (!gh || gh.cls !== st.c) {
         gh?.rig.destroy(); gh?.label.destroy();
-        const rig = new Rig(this, st.x, clampY(st.y), st.c, 1.12);
+        const rig = this.heroRig(st.x, clampY(st.y), st.c);
         const label = this.add.text(st.x, st.y - 300, '', { fontFamily: 'Georgia, serif', fontSize: '18px', color: '#bfe0ff', stroke: '#0e0a14', strokeThickness: 5 }).setOrigin(0.5).setDepth(4000);
         gh = { rig, label, cls: st.c, x: st.x, y: clampY(st.y), gk: '', ca: 0 };
         this.ghosts.set(id, gh);
@@ -601,7 +608,7 @@ export class GameScene extends Phaser.Scene {
     this.enemies.forEach((e) => { e.rig.destroy(); e.bar.destroy(); });
     this.minions.forEach((m) => m.rig.destroy());
     this.projectiles.forEach((p) => p.sp.destroy());
-    this.zones.forEach((z) => z.g.destroy());
+    this.zones.forEach((z) => { z.g.destroy(); z.cloud?.destroy(); z.flames?.forEach((f) => f.destroy()); });
     this.corpses.forEach((c) => c.g?.destroy());
     this.enemies = []; this.projectiles = []; this.zones = []; this.minions = []; this.corpses = [];
     this.bossSpawned = {}; bus.emit('boss', null);
@@ -702,7 +709,7 @@ export class GameScene extends Phaser.Scene {
     if (Phaser.Input.Keyboard.JustDown(k.T)) this.townPortal();
     if (this.heroDown > 0) {
       this.heroDown -= dt; dx = 0; dy = 0;
-      if (this.heroDown <= 0) { this.tweens.add({ targets: hero.body, angle: 0, duration: 200 }); this.invuln = 0.6; }
+      if (this.heroDown <= 0) { this.tweens.add({ targets: hero.body, angle: 0, duration: 200, onComplete: () => { hero.frozen = false; } }); this.invuln = 0.6; }
     } else if (dx || dy) { this.moveTarget = null; this.pendingNpc = null; }
     if (this.heroDown > 0) { /* лежит */ } else if (this.moveTarget) {
       const mx = this.moveTarget.x - hero.x, my = this.moveTarget.y - this.hy;
@@ -736,7 +743,7 @@ export class GameScene extends Phaser.Scene {
     if (Phaser.Input.Keyboard.JustDown(k.SPACE) && this.jumpY === 0) this.jumpV = -720;
     if (this.jumpY < 0 || this.jumpV < 0) { this.jumpV += 2100 * dt; this.jumpY = Math.min(0, this.jumpY + this.jumpV * dt); if (this.jumpY === 0) this.jumpV = 0; }
     hero.root.y = this.hy; hero.root.setDepth(this.hy); hero.root.setScale(depthScale(this.hy));
-    hero.body.y = this.jumpY;
+    if (hero instanceof Puppet) hero.jumpY = this.jumpY; else hero.body.y = this.jumpY;
     hero.update(dt, speed);
     s.x = hero.x; s.y = this.hy;
 
@@ -989,7 +996,12 @@ export class GameScene extends Phaser.Scene {
   addZone(x, y, w, t, dps, tint, o = {}) {
     const g = this.add.image(x, y + 6, 'fx_glow').setTint(tint).setBlendMode('ADD').setScale(w / 50, 0.8).setDepth(y - 30).setAlpha(0.6);
     const cloud = o.slow ? this.add.image(x, y - 40, 'fx_cloud').setTint(tint).setAlpha(0.35).setScale(w / 110, 1.4).setDepth(y + 1) : null;
-    this.zones.push({ x, y, w, t, dps, g, cloud, tick: 0, slow: o.slow, holy: o.holy });
+    // огненные зоны (огненная стена, метеор): ряд растровых языков пламени поверх свечения
+    const r = (tint >> 16) & 255, gg = (tint >> 8) & 255, b = tint & 255;
+    const fiery = !o.slow && r > 200 && gg < 170 && b < 90;
+    const nF = Math.max(2, Math.round(w / 55));
+    const flames = fiery ? Array.from({ length: nF }, (_, i) => this.add.image(x - w / 2 + (i + 0.5) * (w / nF), y + 14, 'fx_flame').setOrigin(0.5, 1).setBlendMode('ADD').setDepth(y + 2).setScale(0.8 + Math.random() * 0.4).setAlpha(0.9)) : null;
+    this.zones.push({ x, y, w, t, dps, g, cloud, flames, tick: 0, slow: o.slow, holy: o.holy });
   }
 
   hitEnemy(e, dmg, o = {}) {
@@ -1284,7 +1296,8 @@ export class GameScene extends Phaser.Scene {
           if (z.slow) { e.slow = Math.max(e.slow, z.slow); e.slowT = 1; }
         });
       }
-      if (z.t <= 0) { z.g.destroy(); z.cloud?.destroy(); return false; }
+      z.flames?.forEach((f, i) => { f.scaleY = (0.85 + 0.25 * Math.sin(this.time.now / 90 + i * 1.7)) * (z.t < 0.6 ? z.t / 0.6 : 1); f.alpha = 0.75 + 0.2 * Math.sin(this.time.now / 60 + i); });
+      if (z.t <= 0) { z.g.destroy(); z.cloud?.destroy(); z.flames?.forEach((f) => f.destroy()); return false; }
       return true;
     });
   }
@@ -1344,7 +1357,7 @@ export class GameScene extends Phaser.Scene {
   // Сбит с ног: герой падает, не двигается и не бьёт
   knockDown(dir) {
     if (this.heroDown > 0 || this.invuln > 0) return;
-    this.heroDown = 1.0;
+    this.heroDown = 1.0; this.hero.frozen = true;
     const hero = this.hero;
     hero.x = Math.max(this.area ? this.area.x0 + 60 : 60, hero.x + dir * 90);
     this.tweens.add({ targets: hero.body, angle: -78 * hero.facing, duration: 160, ease: 'Quad.out' });

@@ -574,6 +574,12 @@ body:not(.portrait) #stk{left:11%;bottom:calc(100% - 4px)}
 #hud .btns button.rast.off img{filter:grayscale(1) brightness(.55)}
 #hud .btns #b-plus.rast{width:calc(var(--hw) * .032);height:calc(var(--hw) * .032);min-width:34px;min-height:34px;animation:pulse 1.4s ease-in-out infinite}
 body.portrait #hud .btns button.rast{width:44px;height:44px}
+
+/* кнопки панели наверху на низких экранах */
+.btns.topbtns{position:fixed!important;top:max(6px,env(safe-area-inset-top));right:max(8px,env(safe-area-inset-right));left:auto!important;bottom:auto!important;transform:none!important;margin:0!important;display:flex;gap:6px;z-index:40}
+.btns.topbtns button{width:40px!important;height:40px!important;min-width:40px;min-height:40px;padding:0!important;border:none!important;background:none!important;border-radius:4px;overflow:hidden;box-shadow:0 2px 6px #000a}
+.btns.topbtns button img{display:block;width:100%;height:100%;object-fit:cover}
+.btns.topbtns button.off img{filter:grayscale(1) brightness(.55)}
 </style>
 <div id="app">
   <div id="stage">

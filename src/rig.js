@@ -209,6 +209,7 @@ export class Puppet {
   update(dt, moving) {
     if (this.dead) return;
     this.t += dt;
+    if (this.frozen) { this.body.y = (this.jumpY || 0); return; } // сбит с ног: поворот задаёт твин
     const s = Math.min(1, moving / 140);
     if (moving > 5) this.walk += dt * (5 + moving * 0.03);
     let bob = Math.abs(Math.sin(this.walk)) * 8 * s;
@@ -218,7 +219,8 @@ export class Puppet {
     const a = this.action;
     if (a) {
       a.t += dt; const k = Math.min(1, a.t / a.dur);
-      if (a.type === 'cast') { const q = Math.sin(k * Math.PI); sy += 0.06 * q; sx -= 0.03 * q; }
+      if (a.type === 'cast' || a.type === 'cry') { const q = Math.sin(k * Math.PI); sy += 0.06 * q; sx -= 0.03 * q; }
+      else if (a.type === 'spin') { const ph = k * (a.turns || 2) * Math.PI * 2; sx = Math.cos(ph); rot = 0; }
       else { // удар: замах назад, выпад вперёд
         if (k < 0.4) { const q = k / 0.4; rot = -0.12 * q; lunge = -10 * q; }
         else { const q = Math.sin(((k - 0.4) / 0.6) * Math.PI); rot = 0.2 * q; lunge = 26 * q; }
@@ -226,7 +228,7 @@ export class Puppet {
       if (k >= 1) this.action = null;
     }
     const fy = this.fly ? -60 + Math.sin(this.t * 3) * 10 : 0;
-    this.body.y = -bob + fy;
+    this.body.y = -bob + fy + (this.jumpY || 0);
     this.body.x = lunge * this.facing;
     this.body.rotation = rot * this.facing;
     this.img.scaleY = this.k * sy;
