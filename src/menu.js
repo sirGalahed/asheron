@@ -5,6 +5,7 @@ import { randomName, cleanName } from './names.js';
 import { diffName } from './world.js';
 import { skillIcon } from './tex.js';
 import { CLASS_BUFF } from './buffs.js';
+import { ART } from './tex.js';
 
 const ORDER = ['barbarian', 'amazon', 'sorceress', 'paladin', 'necromancer'];
 const LORE = {
@@ -52,6 +53,7 @@ export function showMenu(root, { onPlay, onCreate }) {
     if (auto) name = randomName(cur);
     const C = CLASSES[cur];
     const skills = Object.entries(C.skills).slice(0, 4);
+    ['ui_close', 'ui_dice'].forEach((k) => { if (ART()[k]) document.documentElement.style.setProperty(`--${k.replace('_', '-')}`, `url(${ART()[k]})`); });
     root.innerHTML = `
       <div class="menu create">
         <div class="cbig"><img src="${img(cur)}" alt="${esc(C.name)}" class="fade"></div>

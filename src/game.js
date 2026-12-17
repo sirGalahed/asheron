@@ -1096,8 +1096,11 @@ export class GameScene extends Phaser.Scene {
   }
 
   dropLoot(x, y, kind, v) {
-    const key = kind === 'gold' ? 'loot_gold' : kind === 'pot' ? 'loot_pot' : `loot_${v.rarity}`;
-    const sp = this.add.image(x, y - 80, key).setDepth(y + 1).setScale(1.3);
+    // предмет на земле — его растровый значок; золото и зелья — растровые спрайты
+    const rk = kind === 'item' ? (v.slot === 'weapon' ? v.kind : (v.style && v.style !== 'armor' && v.style !== 'helm' ? v.style : v.slot)) : '';
+    const art = kind === 'item' && this.textures.exists(`it_${rk}`);
+    const key = kind === 'gold' ? 'loot_gold' : kind === 'pot' ? 'loot_pot' : art ? `it_${rk}` : `loot_${v.rarity}`;
+    const sp = this.add.image(x, y - 80, key).setDepth(y + 1).setScale(art ? 0.6 : 1.3);
     const glow = kind === 'item' ? this.add.image(x, y + 6, 'fx_glow').setTint(RARITY[v.rarity].glow).setBlendMode('ADD').setAlpha(v.rarity >= 3 ? 0.9 : 0.6).setScale(v.rarity >= 3 ? 1.8 : 1.2, 0.5).setDepth(y) : null;
     this.tweens.add({ targets: sp, y, duration: 420, ease: 'Bounce.out' });
     if (kind === 'item' && v.rarity >= 3) bus.emit('toast', `${RARITY[v.rarity].name}: ${v.name}!`);

@@ -9,7 +9,7 @@ import { NET, sendChat, player, savePlayer } from './net.js';
 import { H, bus, stats, learnedSkills, skillIds, skillDefOf, canRank, canExt, canPerk, respec, respecRefund, spentPoints, equip, unequip, repairCost, refreshShop, save, BAG_SIZE, sellPrice, canEquip } from './state.js';
 import { itemIcon, skillIcon, ART } from './tex.js';
 import { G } from './game.js';
-import { toggleSound, soundOn, sfx } from './audio.js';
+import { toggleSound, soundOn, toggleMusic, musicOnNow, sfx } from './audio.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (v) => String(v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -19,6 +19,8 @@ let shopTab = 'buy';
 let sellKeep = { 3: true, 4: true, 5: true }; // какие грейды не продавать «всем»
 
 export function initUI() {
+  // растровые значки для крестиков закрытия и кубика имени (через CSS-переменные)
+  ['ui_close', 'ui_dice'].forEach((k) => { if (ART()[k]) document.documentElement.style.setProperty(`--${k.replace('_', '-')}`, `url(${ART()[k]})`); });
   const hud = $('#hud');
   hud.innerHTML = `
     <div class="orb hp"><i class="neck"></i><div class="liq"><div class="fill"><i class="wave"></i><i class="b b1"></i><i class="b b2"></i><i class="b b3"></i><i class="b b4"></i><i class="b b5"></i><i class="b b6"></i></div></div><div class="glass"></div><i class="ring"></i><span class="val"></span><b class="pot" title="Зелья лечения"></b></div>
@@ -29,7 +31,8 @@ export function initUI() {
         <button id="b-inv" class="ib" title="Сумка (I)" aria-label="Сумка"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M11 10c0-4 2-6 5-6s5 2 5 6" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M6 12h20l-2 15H8z" fill="currentColor" opacity=".9"/><path d="M6 12h20" stroke="#2a1a0a" stroke-width="1.5"/><rect x="13" y="16" width="6" height="5" rx="1" fill="#2a1a0a"/></svg></button>
         <button id="b-sk" class="ib" title="Навыки (K)" aria-label="Навыки"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="9" r="4" fill="currentColor"/><circle cx="8" cy="23" r="4" fill="currentColor"/><circle cx="24" cy="23" r="4" fill="currentColor"/><path d="M16 13v4M16 17l-6 3M16 17l6 3" stroke="currentColor" stroke-width="2.4" fill="none"/></svg></button>
         <button id="b-plus" class="plus" title="Есть очки навыков" hidden>+</button>
-        <button id="b-snd" class="ib" title="Звук и музыка" aria-label="Звук и музыка"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M12 22V8l13-3v14" fill="none" stroke="currentColor" stroke-width="2.6"/><ellipse cx="9" cy="22" rx="4" ry="3.2" fill="currentColor"/><ellipse cx="22" cy="19" rx="4" ry="3.2" fill="currentColor"/></svg></button>
+        <button id="b-mus" class="ib" title="Музыка" aria-label="Музыка">♪</button>
+        <button id="b-snd" class="ib" title="Звуки" aria-label="Звуки"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M12 22V8l13-3v14" fill="none" stroke="currentColor" stroke-width="2.6"/><ellipse cx="9" cy="22" rx="4" ry="3.2" fill="currentColor"/><ellipse cx="22" cy="19" rx="4" ry="3.2" fill="currentColor"/></svg></button>
         <button id="b-tp" class="ib" title="Портал в деревню (T)" aria-label="Портал в деревню"><svg viewBox="0 0 32 32" aria-hidden="true"><ellipse cx="16" cy="25" rx="11" ry="3.5" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M10 25V12a6 6 0 0 1 12 0v13" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M16 8v12M12 14h8" stroke="currentColor" stroke-width="2"/></svg></button>
         <button id="b-menu" class="ib" title="Главное меню" aria-label="Главное меню"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M7 5h13v22H7z" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M20 5l6 3v19l-6-3" fill="currentColor" opacity=".85"/><circle cx="17" cy="16" r="1.6" fill="currentColor"/></svg></button>
         <button id="b-chat" class="ib" title="Чат (Enter)" aria-label="Чат"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M5 7h22v14H14l-6 5v-5H5z" fill="currentColor"/><path d="M10 12h12M10 16h8" stroke="#2a1a0a" stroke-width="2"/></svg></button>
@@ -40,7 +43,7 @@ export function initUI() {
   $('#b-sk').onclick = () => openSkills();
   $('#b-plus').onclick = () => openSkills();
   // растровые значки кнопок панели
-  [['b-inv', 'ui_bag'], ['b-sk', 'ui_tree'], ['b-snd', 'ui_music'], ['b-tp', 'ui_tp'], ['b-menu', 'ui_menu'], ['b-chat', 'ui_chat'], ['b-plus', 'ui_plus']].forEach(([id, k]) => {
+  [['b-inv', 'ui_bag'], ['b-sk', 'ui_tree'], ['b-mus', 'ui_music'], ['b-snd', 'ui_sfx'], ['b-tp', 'ui_tp'], ['b-menu', 'ui_menu'], ['b-chat', 'ui_chat'], ['b-plus', 'ui_plus']].forEach(([id, k]) => {
     const b = document.getElementById(id); if (b && ART()[k]) { b.innerHTML = `<img src="${ART()[k]}" alt="">`; b.classList.add('rast'); }
   });
   // низкий экран (телефон лёжа): кнопки уезжают наверх, чтобы не закрывать бой
@@ -52,6 +55,7 @@ export function initUI() {
   };
   placeBtns(); addEventListener('resize', placeBtns); addEventListener('orientationchange', () => setTimeout(placeBtns, 150));
   const snd = $('#b-snd'); snd.classList.toggle('off', !soundOn()); snd.onclick = () => snd.classList.toggle('off', !toggleSound());
+  const mus = $('#b-mus'); mus.classList.toggle('off', !musicOnNow()); mus.onclick = () => mus.classList.toggle('off', !toggleMusic());
   hud.querySelectorAll('.slot').forEach((b) => (b.onclick = () => openSkills()));
   $('#prompt').onclick = () => G.scene?.tryInteract();
   $('#b-chat').onclick = () => openChat();
@@ -112,7 +116,9 @@ function renderHud(d) {
   });
   $('#b-plus').hidden = !(d.points > 0);
   $('#top .zone').textContent = d.diff ? `${d.zone} · ${d.diff}` : d.zone;
-  $('#top .gold').textContent = `${d.gold} зол.`;
+  const gEl = $('#top .gold');
+  if (ART().ui_gold) { if (!gEl.firstElementChild) gEl.innerHTML = `<img src="${ART().ui_gold}" alt=""><span></span>`; const n = String(d.gold); if (gEl.lastChild.textContent !== n) gEl.lastChild.textContent = n; }
+  else gEl.textContent = `${d.gold} зол.`;
   $('#top .buffs').textContent = [d.buff ? 'Усиление' : '', d.guard ? 'Щит' : '', d.minions ? `Скелеты: ${d.minions}` : ''].filter(Boolean).join(' · ');
   const p = $('#prompt');
   if (d.prompt && !modal) { p.hidden = false; p.textContent = `↑  ${d.prompt}`; } else p.hidden = true;

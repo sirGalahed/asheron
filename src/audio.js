@@ -1,7 +1,7 @@
 // Звук без файлов: мягкие эффекты и генеративная музыка на WebAudio.
 // Эффекты тихие, с фильтрами и ограничением частоты, чтобы не утомлять.
 
-let ctx = null, master, sfxBus, musBus, verb, enabled = true;
+let ctx = null, master, sfxBus, musBus, musMaster, verb, enabled = true, musicOn = true;
 const last = {};
 
 export function audioInit() {
@@ -9,23 +9,32 @@ export function audioInit() {
   try { ctx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { return; }
   master = ctx.createGain(); master.gain.value = 0.9; master.connect(ctx.destination);
   sfxBus = ctx.createGain(); sfxBus.gain.value = 0.32;
-  musBus = ctx.createGain(); musBus.gain.value = 0.2;
+  musBus = ctx.createGain(); musBus.gain.value = 0.1; // музыка вдвое тише прежнего
+  musMaster = ctx.createGain(); musMaster.gain.value = 1; musMaster.connect(master);
   verb = ctx.createConvolver(); verb.buffer = impulse(2.4);
   const vg = ctx.createGain(); vg.gain.value = 0.35; verb.connect(vg); vg.connect(master);
   fetch('music/index.json').then((r) => r.json()).then((l) => { FM.list = l; const c = FM.cur; if (c && !l.includes(c)) { FM.bad[c] = 1; synthLevel(true); } }).catch(() => { FM.list = []; synthLevel(true); });
-  FM.bus = ctx.createGain(); FM.bus.gain.value = 1; FM.bus.connect(master);
-  sfxBus.connect(master); musBus.connect(master); musBus.connect(verb); sfxBus.connect(verb);
-  try { enabled = localStorage.getItem('asheron-sound') !== 'off'; } catch (e) { /* нет */ }
-  master.gain.value = enabled ? 0.9 : 0;
+  FM.bus = ctx.createGain(); FM.bus.gain.value = 1; FM.bus.connect(musMaster);
+  sfxBus.connect(master); musBus.connect(musMaster); musBus.connect(verb); sfxBus.connect(verb);
+  try { enabled = localStorage.getItem('asheron-sound') !== 'off'; musicOn = localStorage.getItem('asheron-music') !== 'off'; } catch (e) { /* нет */ }
+  sfxBus.gain.value = enabled ? 0.32 : 0; musMaster.gain.value = musicOn ? 1 : 0;
   startMusic();
 }
 export function toggleSound() {
   enabled = !enabled;
   try { localStorage.setItem('asheron-sound', enabled ? 'on' : 'off'); } catch (e) { /* нет */ }
-  if (master) master.gain.setTargetAtTime(enabled ? 0.9 : 0, ctx.currentTime, 0.1);
+  if (sfxBus) sfxBus.gain.setTargetAtTime(enabled ? 0.32 : 0, ctx.currentTime, 0.1);
   return enabled;
 }
 export const soundOn = () => enabled;
+// музыка включается и выключается отдельно от звуков
+export function toggleMusic() {
+  musicOn = !musicOn;
+  try { localStorage.setItem('asheron-music', musicOn ? 'on' : 'off'); } catch (e) { /* нет */ }
+  if (musMaster) { musMaster.gain.setTargetAtTime(musicOn ? 1 : 0, ctx.currentTime, 0.2); musBus.gain.setTargetAtTime(musicOn && !FM.live ? 0.1 : 0, ctx.currentTime, 0.2); }
+  return musicOn;
+}
+export const musicOnNow = () => musicOn;
 
 function impulse(sec) {
   const n = Math.floor(ctx.sampleRate * sec), b = ctx.createBuffer(2, n, ctx.sampleRate);
@@ -141,7 +150,7 @@ function fileTrack(name) {
   FM.el[name] = el; FM.g[name] = g;
   return el;
 }
-function synthLevel(on) { musBus.gain.setTargetAtTime(on ? 0.2 : 0, ctx.currentTime, 0.8); FM.live = !on; }
+function synthLevel(on) { musBus.gain.setTargetAtTime(on && musicOn ? 0.1 : 0, ctx.currentTime, 0.8); FM.live = !on; }
 function playFile(name) {
   if (name === FM.cur) return;
   const t = ctx.currentTime, prev = FM.cur;
@@ -149,7 +158,7 @@ function playFile(name) {
   if (prev && FM.el[prev]) { FM.g[prev].gain.setTargetAtTime(0, t, 0.9); const pe = FM.el[prev]; setTimeout(() => { if (FM.cur !== prev) pe.pause(); }, 4000); }
   const el = fileTrack(name);
   if (!el) { synthLevel(true); return; }
-  FM.g[name].gain.setTargetAtTime(name === 'battle' ? 0.55 : 0.45, t, name === 'battle' ? 0.5 : 1.4);
+  FM.g[name].gain.setTargetAtTime(name === 'battle' ? 0.28 : 0.22, t, name === 'battle' ? 0.5 : 1.4);
   el.play().then(() => synthLevel(false)).catch(() => synthLevel(true));
 }
 // боевая тема включается не чаще раза в минуту и держится, пока бой не стихнет на 8 с
@@ -199,7 +208,7 @@ function newSection() {
   };
 }
 function schedule() {
-  if (!ctx || !enabled) return;
+  if (!ctx || !musicOn) return;
   if (FM.live) { M.next = ctx.currentTime + 0.2; return; }
   while (M.next < ctx.currentTime + 0.4) {
     if (M.battle) battleStep(M.next); else calmStep(M.next);
