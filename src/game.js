@@ -998,7 +998,7 @@ export class GameScene extends Phaser.Scene {
     const cloud = o.slow ? this.add.image(x, y - 40, 'fx_cloud').setTint(tint).setAlpha(0.35).setScale(w / 110, 1.4).setDepth(y + 1) : null;
     // огненные зоны (огненная стена, метеор): ряд растровых языков пламени поверх свечения
     const r = (tint >> 16) & 255, gg = (tint >> 8) & 255, b = tint & 255;
-    const fiery = !o.slow && r > 200 && gg < 170 && b < 90;
+    const fiery = !!ART().fx_flame && !o.slow && r > 200 && gg < 170 && b < 90;
     const nF = Math.max(2, Math.round(w / 55));
     const flames = fiery ? Array.from({ length: nF }, (_, i) => this.add.image(x - w / 2 + (i + 0.5) * (w / nF), y + 14, 'fx_flame').setOrigin(0.5, 1).setBlendMode('ADD').setDepth(y + 2).setScale(0.8 + Math.random() * 0.4).setAlpha(0.9)) : null;
     this.zones.push({ x, y, w, t, dps, g, cloud, flames, tick: 0, slow: o.slow, holy: o.holy });
