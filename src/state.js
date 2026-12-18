@@ -110,7 +110,7 @@ export function respec(s = H.s) {
 export const canRank = (id, s = H.s) => s.points > 0 && s.skills[id].r > 0 && s.skills[id].r < MAX_RANK;
 // Свойства навыка качаются рангами (до 3), а на 3/3 открывается выбор одного из двух перков.
 export const canExt = (id, i, s = H.s) => s.points > 0 && s.skills[id].r > 0 && s.skills[id].e[i] < MAX_EXT;
-export const canPerk = (id, i, s = H.s) => s.points > 0 && s.skills[id].e[i] >= MAX_EXT && !((s.skills[id].p || [])[i] >= 0);
+export const canPerk = (id, i, s = H.s) => s.points > 0 && s.skills[id].e[i] >= MAX_EXT && ![0, 1].includes((s.skills[id].p || [])[i]);
 export function migrateTree(s) {
   if (s.treeV === 3) return;
   // v2 (дерево перков) и раньше: вложенное в свойства возвращается очками

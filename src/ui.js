@@ -17,6 +17,8 @@ const esc = (v) => String(v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&
 let modal = null, pendingLevelUps = 0, selected = null, slotPick = null;
 let shopTab = 'buy';
 let sellKeep = { 3: true, 4: true, 5: true }; // какие грейды не продавать «всем»
+let dropKeep = { 3: true, 4: true, 5: true }; // какие грейды не выбрасывать «всем»
+let dropArm = false;
 
 export function initUI() {
   // растровые значки для крестиков закрытия и кубика имени (через CSS-переменные)
@@ -234,11 +236,12 @@ export function openSkills() {
       const full = k.e[i] >= MAX_EXT, chosen = k.p[i];
       const perks = full ? perksFor(d.exts[i]).map((P, j) => {
         const st = chosen === j ? 'taken' : chosen === 0 || chosen === 1 ? 'barred' : canPerk(id, i) ? 'open' : 'wait';
-        // перк берётся вложением ещё одного очка в маленький кружок, как в умении; второй закрывается
-        return `<div class="perk2 ${st}"><button class="pp" data-perk="${id}:${i}:${j}" ${st === 'open' ? '' : 'disabled'} title="${st === 'open' ? 'Вложить очко в этот перк' : st === 'taken' ? 'Перк взят' : st === 'barred' ? 'Закрыт: выбран другой перк' : 'Нужно очко навыков'}" aria-label="Выбрать перк ${esc(P.n)}"></button><div><b>${esc(P.n)}</b><span>${esc(P.d)}</span></div></div>`;
+        // перк: нажатие на карточку. Первый выбор стоит очко, смена выбора — бесплатно
+        const can = st === 'taken' || st === 'barred' || st === 'open';
+        return `<button class="perk2 ${st}" data-perk="${id}:${i}:${j}" ${can ? '' : 'disabled'} title="${st === 'open' ? 'Выбрать перк (1 очко)' : st === 'taken' ? 'Перк выбран' : st === 'barred' ? 'Нажмите, чтобы выбрать этот перк вместо другого (бесплатно)' : 'Нужно очко навыков'}"><b>${esc(P.n)}</b><span>${esc(P.d)}</span></button>`;
       }).join('') : '';
       return `<div class="ext ${full ? 'full' : ''}"><div class="eh"><b>${esc(nm)}</b>${pips(k.e[i], MAX_EXT)}${has && k.e[i] < MAX_EXT ? `<button class="up" data-ext="${id}:${i}" ${canExt(id, i) ? '' : 'disabled'} aria-label="Улучшить">+</button>` : ''}</div>
-        <p>${esc(t)}</p>${full ? `<div class="perks"><small>Перк: вложите очко в один кружок — второй закроется</small>${perks}</div>` : ''}</div>`;
+        <p>${esc(t)}</p>${full ? `<div class="perks"><small>Перк: выберите один (1 очко). Сменить можно в любой момент бесплатно</small>${perks}</div>` : ''}</div>`;
     }).join('');
     return `<div class="sk ${has ? '' : 'off'}">
       <div class="skh"><img src="${skillIcon(id, d.color)}" alt=""><div><b>${esc(d.name)}</b><span>${esc(d.desc)}</span>${has ? `<small>${statLine(id, k)}</small>` : ''}</div>
@@ -258,7 +261,15 @@ export function openSkills() {
   m.querySelectorAll('[data-learn]').forEach((b) => (b.onclick = () => { const id = b.dataset.learn, k = s.skills[id]; if (!canLearn(id)) return; k.r = 1; k.bought = true; s.points--; const i = s.bar.indexOf(null); if (i >= 0) s.bar[i] = id; re(); }));
   m.querySelectorAll('[data-rank]').forEach((b) => (b.onclick = () => { const id = b.dataset.rank; if (canRank(id)) { s.skills[id].r++; s.points--; re(); } }));
   m.querySelectorAll('[data-ext]').forEach((b) => (b.onclick = () => { const [id, i] = b.dataset.ext.split(':'); if (canExt(id, +i)) { s.skills[id].e[+i]++; s.points--; re(); } }));
-  m.querySelectorAll('[data-perk]').forEach((b) => (b.onclick = () => { const [id, i, j] = b.dataset.perk.split(':'); if (canPerk(id, +i)) { const k = s.skills[id]; k.p ||= [null, null, null]; k.p[+i] = +j; s.points--; toast(`Перк: ${perksFor(sdef(id).exts[+i])[+j].n}`); re(); } }));
+  m.querySelectorAll('[data-perk]').forEach((b) => (b.onclick = () => {
+    const [id, i, j] = b.dataset.perk.split(':'), k = s.skills[id]; k.p ||= [null, null, null];
+    const cur = k.p[+i];
+    if (cur === +j) return;
+    if (cur === 0 || cur === 1) { k.p[+i] = +j; } // смена без траты и без сброса
+    else if (canPerk(id, +i)) { k.p[+i] = +j; s.points--; }
+    else return;
+    toast(`Перк: ${perksFor(sdef(id).exts[+i])[+j].n}`); re();
+  }));
   m.querySelectorAll('[data-slot]').forEach((b) => (b.onclick = () => { const [id, i] = b.dataset.slot.split(':'); const j = s.bar.indexOf(id); if (j >= 0) s.bar[j] = s.bar[+i]; s.bar[+i] = id; re(); }));
   $('#respec', m).onclick = () => {
     if (!respecArm) { respecArm = true; openSkills(); setTimeout(() => { if (respecArm) { respecArm = false; if (modal === 'skills') openSkills(); } }, 4000); return; }
@@ -303,8 +314,10 @@ const cell = (it, attrs) => it
   : `<div class="cell empty"></div>`;
 
 let invPortrait = null, lastTap = null;
+const pickOn = (r) => H.s.pick?.[r] !== false; // по умолчанию подбирается всё
 export function openInventory() {
   const s = H.s, st = stats();
+  const droppable = s.bag.filter((it) => !dropKeep[it.rarity]);
   const hasShield = CLASSES[s.cls].shield;
   const slot = (sl) => `<div class="eq e-${sl}"><label>${SLOT_NAMES[sl]}</label>${s.equip[sl] ? cell(s.equip[sl], `data-eq="${sl}"`) : '<div class="cell empty"></div>'}</div>`;
   const html = `
@@ -318,7 +331,10 @@ export function openInventory() {
           <span class="pages">Записки: ${s.pages.length}/${SECRETS.length}${s.pages.length ? ' · <button class="link" id="readp">читать</button>' : ''}</span>
         </div>
       </div>
-      <div class="bagbox"><div class="bagh">Сумка <small>${s.bag.length}/${BAG_SIZE} · двойное нажатие — надеть или снять</small></div><div class="bag">${Array.from({ length: BAG_SIZE }, (_, i) => cell(s.bag[i], `data-bag="${i}"`)).join('')}</div></div>
+      <div class="bagbox"><div class="bagh">Сумка <small>${s.bag.length}/${BAG_SIZE} · двойное нажатие — надеть или снять</small></div>
+        <div class="sellbar bagflt"><span>Подбирать:</span>${RARITY.map((R) => `<label class="chip" style="--c:${R.color}"><input type="checkbox" data-pick="${R.id}" ${pickOn(R.id) ? 'checked' : ''}>${R.name}</label>`).join('')}</div>
+        <div class="sellbar bagflt"><span>Не выбрасывать «всё»:</span>${RARITY.map((R) => `<label class="chip" style="--c:${R.color}"><input type="checkbox" data-dkeep="${R.id}" ${dropKeep[R.id] ? 'checked' : ''}>${R.name}</label>`).join('')}
+          <button id="dropall" class="ghost danger" ${droppable.length ? '' : 'disabled'}>${dropArm ? `Точно выбросить ${droppable.length} шт.?` : `Выбросить всё · ${droppable.length} шт.`}</button></div><div class="bag">${Array.from({ length: BAG_SIZE }, (_, i) => cell(s.bag[i], `data-bag="${i}"`)).join('')}</div></div>
       <div id="detail">${selected ? detailHtml() : '<p class="hint">Нажмите на предмет, чтобы увидеть свойства. Двойное нажатие надевает вещь из сумки или снимает надетую.</p>'}</div>
     </div>`;
   const prevScroll = modal === 'inv' ? $('#modal .bagbox')?.scrollTop || 0 : 0;
@@ -346,6 +362,13 @@ export function openInventory() {
   m.querySelectorAll('[data-bag]').forEach((b) => (b.onclick = () => pickCell(b, { it: s.bag[+b.dataset.bag], where: 'bag' })));
   m.querySelectorAll('[data-eq]').forEach((b) => (b.onclick = () => pickCell(b, { it: s.equip[b.dataset.eq], where: 'eq' })));
   if (selected) m.querySelectorAll('[data-bag],[data-eq]').forEach((b) => { const it = b.dataset.bag ? s.bag[+b.dataset.bag] : s.equip[b.dataset.eq]; if (it === selected.it) b.classList.add('sel'); });
+  m.querySelectorAll('[data-pick]').forEach((b) => (b.onchange = () => { (s.pick ||= {})[b.dataset.pick] = b.checked; save(); openInventory(); }));
+  m.querySelectorAll('[data-dkeep]').forEach((b) => (b.onchange = () => { dropKeep[b.dataset.dkeep] = b.checked; dropArm = false; openInventory(); }));
+  const da = $('#dropall', m);
+  if (da) da.onclick = () => {
+    if (!dropArm) { dropArm = true; openInventory(); setTimeout(() => { if (dropArm) { dropArm = false; if (modal === 'inv') openInventory(); } }, 4000); return; }
+    dropArm = false; const n = droppable.length; s.bag = s.bag.filter((it) => !droppable.includes(it)); selected = null; save(); bus.emit('bag'); toast(`Выброшено вещей: ${n}`); openInventory();
+  };
   const rp = $('#readp', m); if (rp) rp.onclick = () => openDialog({ name: 'Записки стража', lines: s.pages.map((id) => SECRETS.find((x) => x.id === id).page), page: true });
   wireDetail(m, openInventory);
 }

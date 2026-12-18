@@ -277,7 +277,7 @@ export class GameScene extends Phaser.Scene {
   heroTier() {
     const C = CLASSES[H.s.cls], need = SLOTS.filter((sl) => sl !== 'shield' || C.shield);
     const minR = Math.min(...need.map((sl) => (H.s.equip[sl] ? H.s.equip[sl].rarity : -1)));
-    return minR >= 5 ? 'orange' : minR >= 4 ? 'yellow' : minR >= 2 ? 'blue' : '';
+    return minR >= 5 ? 'orange' : minR >= 4 ? 'yellow' : minR >= 3 ? 'purple' : minR >= 2 ? 'blue' : '';
   }
   heroKey() { const t = this.heroTier(), k = `herosp_${H.s.cls}${t ? `_${t}` : ''}`; return this.textures.exists(k) ? k : `herosp_${H.s.cls}`; }
   applyGear() {
@@ -428,6 +428,7 @@ export class GameScene extends Phaser.Scene {
         P({ x: end, iy: LANE_TOP + 40, ay: LANE_TOP + 40, key: 'p_portal', name: 'Портал ко входу', dir: 'any', to: { x: (entry?.a.x ?? A.entry) + 90, y: LANE_TOP + 60, A: null }, col: '#bfe0ff', lh: 290 });
         const ch = P({ x: end - 260, iy: LANE_TOP + 34, ay: LANE_TOP + 40, key: 'p_chest', name: 'Сундук', dir: 'any', col: '#ffd23a', lh: 120 });
         ch.kind = 'chest'; ch.A = A;
+        if (!((H.s.areas?.[A.id] || 0) & 1)) ch.label.setText('Сундук (заперт)');
         if ((H.s.areas?.[A.id] || 0) & 2) { ch.img.setAlpha(0.45); ch.off = true; }
       }
     });
@@ -486,6 +487,7 @@ export class GameScene extends Phaser.Scene {
   openChest(c) {
     const s = H.s, C = cls(), A = c.A;
     if (c.off || ((s.areas?.[A.id] || 0) & 2)) { this.floatText(c.x, c.ay - 120, 'Сундук пуст', '#a89878', 20); return; }
+    if (!((s.areas?.[A.id] || 0) & 1)) { this.floatText(c.x, c.ay - 120, 'Заперт. Сначала одолейте вожака', '#ff9a6a', 20); return; }
     s.areas ||= {}; s.areas[A.id] = (s.areas[A.id] || 0) | 2;
     c.off = true; c.img.setAlpha(0.45); c.label.setText('Пустой сундук');
     const lvl = this.zoneLevel(c.x);
@@ -708,7 +710,7 @@ export class GameScene extends Phaser.Scene {
     const hpK = mul * (1 + 0.04 * inZone), dK = mul * (1 + 0.025 * inZone);
     const e = {
       type, def, rig, lvl, x, y,
-      hp: Math.round(def.hp * hpK * (def.champ ? 6 : def.elite ? 1.6 : 1)), maxHp: Math.round(def.hp * hpK * (def.champ ? 6 : def.elite ? 1.6 : 1)), dmg: def.dmg * dK,
+      hp: Math.round(def.hp * hpK * (def.champ ? 6 : def.elite ? 1.6 : 1)), maxHp: Math.round(def.hp * hpK * (def.champ ? 6 : def.elite ? 1.6 : 1)), dmg: def.dmg * dK * (def.boss ? 1.8 : def.champ ? 1.3 : 1),
       cd: rnd(0.3, def.atkCd), stun: 0, slow: 0, slowT: 0, dots: [], vuln: 0, vulnT: 0, weak: 0, weakT: 0, attacking: 0,
       spacing: rnd(-10, 40), laneOff: rnd(-40, 40), bar: this.add.graphics().setDepth(4500),
     };
@@ -1123,7 +1125,7 @@ export class GameScene extends Phaser.Scene {
       bus.emit('boss', null);
       this.dropLoot(e.x, e.y, 'item', makeItem(e.lvl + 1, Math.max(2, rollRarity(0.25)), null, C));
       this.dropLoot(e.x + 40, e.y, 'gold', 40 + e.lvl * 10);
-      if (this.area) { (s.areas ||= {})[this.area.id] = (s.areas[this.area.id] || 0) | 1; }
+      if (this.area) { (s.areas ||= {})[this.area.id] = (s.areas[this.area.id] || 0) | 1; this.portals.forEach((p) => { if (p.kind === 'chest' && p.A === this.area && !p.off) { p.label.setText('Сундук'); this.floatText(p.x, p.ay - 140, 'Сундук открыт!', '#ffd23a', 22); } }); }
     } else {
       if (Math.random() < (e.def.elite ? 0.32 : 0.18)) this.dropLoot(e.x + rnd(-20, 20), e.y, 'item', makeItem(e.lvl, rollRarity(biomeOf(e.x) * 0.01 + (s.diff || 0) * 0.03), null, C));
       if (Math.random() < 0.08) this.dropLoot(e.x + rnd(-20, 20), e.y, 'pot', Math.random() < 0.5 ? 'hp' : 'mana');
@@ -1161,6 +1163,8 @@ export class GameScene extends Phaser.Scene {
       if (l.age < 0.45) return true;
       const dx = this.hero.x - l.x, dy = this.hy - l.y;
       const d = Math.hypot(dx, dy);
+      const skip = l.kind === 'item' && H.s.pick?.[l.v.rarity] === false; // фильтр «Подбирать»
+      if (skip) return true;
       if (d < 240 && !l.full) { const k = Math.min(1, (700 * dt) / Math.max(1, d)); l.x += dx * k; l.y += dy * k; l.sp.setPosition(l.x, l.y).setDepth(l.y + 1); l.glow?.setPosition(l.x, l.y + 6); }
       if (Math.hypot(this.hero.x - l.x, this.hy - l.y) > 40) return true;
       if (l.kind === 'gold') { sfx.gold(); H.s.gold += l.v; this.floatText(l.x, l.y - 60, `+${l.v} зол.`, '#ffd23a', 20); }
@@ -1405,7 +1409,7 @@ export class GameScene extends Phaser.Scene {
     s.bosses = []; s.visited = [0]; s.areas = {}; s.ended = false; s.shopAt = -1;
     this.bossSpawned = {}; this.victoryShown = false;
     this.travel(0);
-    this.portals.forEach((p) => { if (p.kind === 'chest') { p.off = false; p.img.setAlpha(1); p.label.setText('Сундук'); } });
+    this.portals.forEach((p) => { if (p.kind === 'chest') { p.off = false; p.img.setAlpha(1); p.label.setText('Сундук (заперт)'); } });
     bus.emit('toast', `Сложность: ${diffName(s.diff || 0)}. Путь начинается снова.`);
     save();
   }

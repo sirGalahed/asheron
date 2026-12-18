@@ -185,6 +185,7 @@ button.srow{grid-template-columns:44px minmax(0,1fr) auto;min-height:52px!import
 .sellbar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:8px;font-size:14px;color:#c8b898}
 .chip{display:inline-flex;align-items:center;gap:4px;padding:4px 8px;border:1px solid var(--c);border-radius:14px;color:var(--c);cursor:pointer}
 .chip input{accent-color:#c9a040}
+.bagflt{font-size:12px;gap:4px;margin:4px 0}.bagflt .chip{padding:2px 6px}.bagflt button{padding:4px 10px;font-size:13px}
 #sellall{flex-basis:100%;margin-top:4px}
 .potbuy{display:grid!important;grid-template-columns:auto minmax(0,1fr) auto auto;gap:8px;align-items:center;text-align:left}
 .potbuy b{color:#ffd23a}
@@ -604,17 +605,15 @@ button.x{font-size:0!important;color:transparent!important;background:var(--ui-c
 #loading .ld-tip{margin-top:12px;font:italic 15px var(--fb);color:#c8b898;text-shadow:0 1px 3px #000}
 
 /* перки кружками */
-.skills2 .perk2{display:grid;grid-template-columns:22px minmax(0,1fr);gap:8px;align-items:start;padding:6px 4px;border-top:1px dashed #3a2818}
+.skills2 .perk2{display:block;width:100%;min-width:0;min-height:0;height:auto;text-align:left;margin:6px 0 0;padding:7px 10px;border:2px solid #4a3420;border-radius:6px;background:rgba(14,9,8,.75);background-image:none;box-shadow:none;cursor:pointer;transition:filter .15s,opacity .15s,border-color .15s}
 .skills2 .perk2 b{display:block;font:700 14px var(--fh);color:#f0dca8}
-.skills2 .perk2 span{font-size:13px;color:#b8a888;line-height:1.35}
-.skills2 .perk2 .pp{width:18px;height:18px;min-width:18px;min-height:18px;margin-top:2px;padding:0;border-radius:50%;border:1px solid #8a6a32;background:#0e0908;cursor:pointer;position:relative}
-.skills2 .perk2.open .pp{border-color:#ffd23a;box-shadow:0 0 6px #ffd23a88;animation:pulse 1.4s ease-in-out infinite}
-.skills2 .perk2.taken .pp{background:#ffd23a;box-shadow:0 0 8px #ffd23a}
-.skills2 .perk2.barred{opacity:.45}
-.skills2 .perk2.barred .pp::before,.skills2 .perk2.barred .pp::after{content:'';position:absolute;left:2px;right:2px;top:7px;height:2px;background:#c04030;transform:rotate(45deg)}
-.skills2 .perk2.barred .pp::after{transform:rotate(-45deg)}
-.skills2 .perk2.wait .pp{opacity:.6;cursor:default}
+.skills2 .perk2 span{display:block;font-size:13px;color:#b8a888;line-height:1.35}
+.skills2 .perk2.open{border-color:#a8822e;animation:pulse 1.6s ease-in-out infinite}
+.skills2 .perk2.open:hover,.skills2 .perk2.barred:hover{border-color:#ffd23a}
+.skills2 .perk2.taken{border-color:#ffd23a;box-shadow:0 0 10px #ffd23a66, inset 0 0 12px #ffd23a22;cursor:default}
 .skills2 .perk2.taken b{color:#ffd23a}
+.skills2 .perk2.barred{opacity:.45;filter:grayscale(.7) brightness(.7)}
+.skills2 .perk2.wait{opacity:.6;cursor:default}
 
 /* книжный формат: та же растровая панель, что и в альбомном */
 body.portrait{--hw:100vw;--hudh:calc(var(--hw) * .2148 * .8)}
