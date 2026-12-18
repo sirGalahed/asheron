@@ -27,6 +27,7 @@ export function showMenu(root, { onPlay, onCreate }) {
   let mode = listChars().length ? 'list' : 'create';
   let cur = 'barbarian', name = '', auto = true, delArm = null;
   const draw = () => {
+    ['ui_close', 'ui_dice'].forEach((k) => { if (ART()[k]) document.documentElement.style.setProperty(`--${k.replace('_', '-')}`, `url(${ART()[k]})`); });
     const chars = listChars();
     if (mode === 'list') {
       root.innerHTML = `
@@ -38,7 +39,7 @@ export function showMenu(root, { onPlay, onCreate }) {
                 <img src="${img(c.cls)}" alt="">
                 <div><b>${esc(c.name)}</b><span>${esc(CLASSES[c.cls]?.name || c.cls)} · ур. ${c.level | 0}${c.diff ? ` · ${esc(diffName(c.diff))}` : ''}</span></div>
                 <button class="mplay" data-play="${esc(c.id)}">Играть</button>
-                <button class="mdel ${delArm === c.id ? 'arm' : ''}" data-del="${esc(c.id)}" title="Удалить героя" aria-label="Удалить героя">${delArm === c.id ? 'Удалить?' : '✕'}</button>
+                <button class="mdel ${delArm === c.id ? 'arm' : ''}" data-del="${esc(c.id)}" title="${delArm === c.id ? 'Нажмите ещё раз, чтобы удалить героя' : 'Удалить героя'}" aria-label="Удалить героя">✕</button>
               </div>`).join('')}</div>
             <button class="mnew" id="m-new">Создать героя</button>
           </div>
@@ -58,7 +59,6 @@ export function showMenu(root, { onPlay, onCreate }) {
     if (auto) name = randomName(cur);
     const C = CLASSES[cur];
     const skills = Object.entries(C.skills).slice(0, 4);
-    ['ui_close', 'ui_dice'].forEach((k) => { if (ART()[k]) document.documentElement.style.setProperty(`--${k.replace('_', '-')}`, `url(${ART()[k]})`); });
     root.innerHTML = `
       <div class="menu create">
         <div class="cbig"><img src="${img(cur)}" alt="${esc(C.name)}" class="fade"></div>

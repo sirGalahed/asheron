@@ -19,6 +19,27 @@ export function audioInit() {
   try { enabled = localStorage.getItem('asheron-sound') !== 'off'; musicOn = localStorage.getItem('asheron-music') !== 'off'; } catch (e) { /* нет */ }
   sfxBus.gain.value = enabled ? 0.32 : 0; musMaster.gain.value = musicOn ? 1 : 0;
   startMusic();
+  loadSfx();
+}
+// ---------- записанные звуки (ElevenLabs): dist/sfx/<группа>_<n>.mp3, список в sfx/index.json ----------
+const SF = { n: {}, buf: {} };
+function loadSfx() {
+  fetch('sfx/index.json').then((r) => r.json()).then((idx) => {
+    SF.n = idx;
+    for (const [g, n] of Object.entries(idx)) for (let i = 1; i <= n; i++) {
+      fetch(`sfx/${g}_${i}.mp3`).then((r) => r.arrayBuffer()).then((b) => ctx.decodeAudioData(b)).then((buf) => { SF.buf[`${g}_${i}`] = buf; }).catch(() => {});
+    }
+  }).catch(() => {});
+}
+// сыграть файл; вариант i (1..n) или случайный. Возвращает false, если файла нет — тогда звучит синтез
+export function playFx(g, i, vol = 1) {
+  if (!ctx || !enabled) return false;
+  const n = SF.n[g]; if (!n) return false;
+  const k = `${g}_${i ? ((i - 1) % n) + 1 : 1 + Math.floor(Math.random() * n)}`, buf = SF.buf[k];
+  if (!buf) return false;
+  const src = ctx.createBufferSource(), gn = ctx.createGain();
+  src.buffer = buf; gn.gain.value = vol * 1.6; src.connect(gn); gn.connect(sfxBus); src.start();
+  return true;
 }
 export function toggleSound() {
   enabled = !enabled;
@@ -27,6 +48,16 @@ export function toggleSound() {
   return enabled;
 }
 export const soundOn = () => enabled;
+// Голос героя без слов: боль — при потере 20% здоровья за 2 с (не чаще раза в 8 с), радость — крит или эпическая вещь (не чаще раза в 15 с)
+const FEMALE = { amazon: 1, sorceress: 1 };
+const VO = { pain: -99, joy: -99 };
+export function heroVoice(kind, cls) {
+  if (!ctx || !enabled) return;
+  const t = ctx.currentTime, gap = kind === 'pain' ? 8 : 15;
+  if (t - VO[kind] < gap) return;
+  if (playFx(`${kind}_${FEMALE[cls] ? 'f' : 'm'}`, 0, 0.9)) VO[kind] = t;
+}
+export function bossRoar(boss, v) { if (ok('roar', 2.5)) playFx(`roar_${boss}`, v, 1); }
 // музыка включается и выключается отдельно от звуков
 export function toggleMusic() {
   musicOn = !musicOn;
@@ -104,7 +135,23 @@ const ELEMENT = {
   weaken: 'shadow', drain: 'shadow', skel: 'shadow', prison: 'shadow', armor: 'shadow', corpse: 'shadow', spear: 'shadow',
   cloud: 'poison',
 };
+// у каждого умения свой записанный звук: [группа, вариант]
+const SKILL_FX = {
+  bolt: ['fire', 1], fire: ['fire', 2], fireball: ['fire', 3], firewall: ['fire', 4], holyfire: ['holy', 3], meteor: ['meteor', 1],
+  frost: ['ice', 1], nova: ['ice', 2],
+  chain: ['lightning', 1], javelin: ['lightning', 2], fist: ['lightning', 3],
+  hammer: ['holy', 1], light: ['holy', 2], sanct: ['holy', 3], might: ['holy', 4], zeal: ['holy', 4],
+  spear: ['bone', 1], skel: ['bone', 2], armor: ['bone', 3], prison: ['bone', 3], weaken: ['bone', 4], drain: ['bone', 4],
+  cloud: ['poison', 1], corpse: ['poison', 2],
+  cleave: ['melee', 1], whirl: ['melee', 2], axe: ['melee', 2], jab: ['melee', 3], bash: ['melee', 4], slam: ['meteor', 1],
+  shot: ['bow', 1], multi: ['bow', 2],
+  cry: ['warcry', 1], frenzy: ['warcry', 1],
+  skin: ['shield', 1], evade: ['shield', 2], inner: ['shield', 2], eshield: ['shield', 3],
+  leap: ['dash', 1], blink: ['dash', 2],
+};
 export function castSound(id, def) {
+  const f = SKILL_FX[id];
+  if (f && ok('cast_' + id, 0.12) && playFx(f[0], f[1], 0.8)) return;
   if (def.tex === 'fx_arrow') return sfx.shoot();
   const el = ELEMENT[id];
   if (el) sfx.magic(el); else sfx.swing();

@@ -331,8 +331,9 @@ export function openInventory() {
         </div>
       </div>
       <div class="bagbox"><div class="bagh">Сумка <small>${s.bag.length}/${BAG_SIZE} · двойное нажатие — надеть или снять</small></div>
+<div class="bag">${Array.from({ length: BAG_SIZE }, (_, i) => cell(s.bag[i], `data-bag="${i}"`)).join('')}</div>
         <div class="sellbar bagflt">${RARITY.map((R) => `<label class="chip" style="--c:${R.color}" title="Отмечено — вещи этой редкости подбираются и не выбрасываются"><input type="checkbox" data-pick="${R.id}" ${pickOn(R.id) ? 'checked' : ''}>${R.name}</label>`).join('')}
-          <button id="dropall" class="ghost danger" ${droppable.length ? '' : 'disabled'}>${dropArm ? `Точно выбросить ${droppable.length} шт.?` : `Выбросить всё · ${droppable.length} шт.`}</button></div><div class="bag">${Array.from({ length: BAG_SIZE }, (_, i) => cell(s.bag[i], `data-bag="${i}"`)).join('')}</div></div>
+          <button id="dropall" class="ghost danger" ${droppable.length ? '' : 'disabled'}>${dropArm ? `Точно выбросить ${droppable.length} шт.?` : `Выбросить всё · ${droppable.length} шт.`}</button></div></div>
       <div id="detail">${selected ? detailHtml() : '<p class="hint">Нажмите на предмет, чтобы увидеть свойства. Двойное нажатие надевает вещь из сумки или снимает надетую.</p>'}</div>
     </div>`;
   const prevScroll = modal === 'inv' ? $('#modal .bagbox')?.scrollTop || 0 : 0;
@@ -484,7 +485,7 @@ function showVictory() {
     <h2>Путь пройден</h2>
     <div class="victory">
       <p class="sub">Страж пал, и дорога Ашерона замкнулась кольцом. Вас вернёт в ${esc(BIOMES[0].village)}, где путь начнётся снова.</p>
-      <p>Сейчас сложность: <b>${esc(diffName(d))}</b>. На «${esc(diffName(d + 1))}» монстры вчетверо крепче и злее (и каждый новый край — ещё вдвое), а добыча богаче.</p>
+      <p>Сейчас сложность: <b>${esc(diffName(d))}</b>. На «${esc(diffName(d + 1))}» монстры в Ржавом лесу вчетверо крепче, чем были в Чёрном Пределе, и каждый новый край — ещё вдвое. Добыча богаче.</p>
       <p class="hint">Уровень, навыки, вещи и золото остаются с вами. Боссы, деревни и сундуки на путях открываются заново.</p>
     </div>
     <footer><button class="ghost" id="stay">Пройти снова: «${esc(diffName(d))}»</button><button id="harder">Сложность «${esc(diffName(d + 1))}»</button></footer>`, 'center');

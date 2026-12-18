@@ -6,6 +6,7 @@ import { RARITY, makeItem, UNIQUES, rollRarity, EPOCH_BY_ID, SLOTS } from './ite
 import { buildTextures } from './tex.js';
 import { Rig, Puppet } from './rig.js';
 import { castSkill } from './skills.js';
+import { heroVoice, bossRoar } from './audio.js';
 import { fgTexture, FG_H } from './tex.js';
 import { Stacks, RES_CAP } from './buffs.js';
 import { sfx, castSound, setMusic } from './audio.js';
@@ -704,8 +705,8 @@ export class GameScene extends Phaser.Scene {
     if (def.tint && !this.textures.exists(ak)) { rig.tintAll = def.tint; rig.restoreTint(); }
     rig.face(-1);
     // сложность: с «Кошмара» враги намного крепче и злее, каждая следующая — ещё сильнее
-    // сила и здоровье: ×2 за каждый следующий край и ×4 за каждую сложность (в первом крае «Кошмара» — ×4)
-    const df = H.s.diff || 0, bi = biomeOf(x), mul = Math.pow(2, bi) * Math.pow(4, df);
+    // сила и здоровье: ×2 за каждый следующий край; первый край новой сложности — ×4 к последнему краю прошлой
+    const df = H.s.diff || 0, bi = biomeOf(x), mul = Math.pow(2, bi) * Math.pow(64, df); // ×2 за край; новая сложность = ×4 к Пределу прошлой (2^4·4 = 64)
     const inZone = Math.max(0, lvl - (1 + bi * 6 + df * 24)); // небольшой рост внутри края
     const hpK = mul * (1 + 0.04 * inZone), dK = mul * (1 + 0.025 * inZone);
     const e = {
@@ -717,6 +718,7 @@ export class GameScene extends Phaser.Scene {
     if (def.champ) { rig.tintAll = 0xffd890; rig.restoreTint(); }
     this.enemies.push(e);
     if (def.boss || def.champ) bus.emit('boss', e);
+    if (def.boss) bossRoar(type, 1);
     return e;
   }
 
@@ -1057,6 +1059,7 @@ export class GameScene extends Phaser.Scene {
     dmg = Math.max(1, Math.round(dmg * (1 + (e.vuln || 0))));
     e.hp -= dmg;
     if (!o.quiet) e.rig.flash(o.freeze ? 0x9fe0ff : 0xffffff);
+    if (o.crit && Math.random() < 0.35) heroVoice('joy', H.s.cls);
     if (o.knock && !e.def.boss) e.x += o.knock;
     if (o.stun) e.stun = Math.max(e.stun, o.stun);
     if (o.slow) { e.slow = Math.max(e.slow, o.slow); e.slowT = 3; }
@@ -1088,6 +1091,8 @@ export class GameScene extends Phaser.Scene {
     d = Math.round(d);
     if (d > 0) {
       H.s.hp -= d; sfx.hurt();
+      { const now = this.time.now / 1000; (this.dmgWin ||= []).push([now, d]); this.dmgWin = this.dmgWin.filter((x) => now - x[0] < 2);
+        if (this.dmgWin.reduce((a, x) => a + x[1], 0) >= st.maxHp * 0.2) { heroVoice('pain', H.s.cls); this.dmgWin = []; } }
       this.hero.flash(0xff3030);
       this.floatText(this.hero.x + rnd(-15, 15), this.hy - 250, `-${d}`, '#ff5040', 26);
       this.wear(pick(['helm', 'chest', 'gloves', 'boots', 'shield']), 0.18);
@@ -1171,7 +1176,7 @@ export class GameScene extends Phaser.Scene {
       else if (l.kind === 'pot') { H.s.potions[l.v] = Math.min(10, H.s.potions[l.v] + 1); this.floatText(l.x, l.y - 60, l.v === 'hp' ? '+ зелье лечения' : '+ зелье маны', '#ff9a8a', 20); }
       else {
         if (!addToBag(l.v)) { if (!l.full) { l.full = true; bus.emit('toast', 'Сумка полна. Продайте вещи торговцу.'); } return true; }
-        this.floatText(l.x, l.y - 60, l.v.name, RARITY[l.v.rarity].color, 20); sfx.item(l.v.rarity);
+        this.floatText(l.x, l.y - 60, l.v.name, RARITY[l.v.rarity].color, 20); sfx.item(l.v.rarity); if (l.v.rarity >= 3) heroVoice('joy', H.s.cls);
         bus.emit('bag');
       }
       l.sp.destroy(); l.glow?.destroy();
@@ -1418,7 +1423,7 @@ export class GameScene extends Phaser.Scene {
   bossSpecial(e) {
     const opts = BOSS_SPECIAL[e.type], a = opts[Math.floor(Math.random() * opts.length)];
     const tx = this.hero.x + rnd(-40, 40), ty = this.hy, RX = 120, RY = 42, T = 1.3;
-    e.rig.play('cast', 0.7); e.attacking = 0.5;
+    e.rig.play('cast', 0.7); e.attacking = 0.5; bossRoar(e.type, 2);
     const g = this.add.graphics().setDepth(ty - 5);
     const st = { t: 0 };
     this.tweens.add({ targets: st, t: 1, duration: T * 1000, onUpdate: () => {
