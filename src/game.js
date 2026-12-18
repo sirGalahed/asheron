@@ -426,10 +426,10 @@ export class GameScene extends Phaser.Scene {
       } else if (A.end === 'dead') {
         const entry = LINKS.find((L) => L.b.road === A.id && L.a.road === 'm');
         P({ x: end, iy: LANE_TOP + 40, ay: LANE_TOP + 40, key: 'p_portal', name: 'Портал ко входу', dir: 'any', to: { x: (entry?.a.x ?? A.entry) + 90, y: LANE_TOP + 60, A: null }, col: '#bfe0ff', lh: 290 });
-        const ch = P({ x: end - 260, iy: LANE_TOP + 34, ay: LANE_TOP + 40, key: 'p_chest', name: 'Сундук', dir: 'any', col: '#ffd23a', lh: 120 });
+        const ch = P({ x: end - 260, iy: LANE_TOP + 34, ay: LANE_TOP + 40, key: 'p_chest', sc: 0.85, name: 'Сундук', dir: 'any', col: '#ffd23a', lh: 210 });
         ch.kind = 'chest'; ch.A = A;
         if (!((H.s.areas?.[A.id] || 0) & 1)) ch.label.setText('Сундук (заперт)');
-        if ((H.s.areas?.[A.id] || 0) & 2) { ch.img.setAlpha(0.45); ch.off = true; }
+        if ((H.s.areas?.[A.id] || 0) & 2) { const c = ch; this.textures.exists('p_chest_open') ? c.img.setTexture('p_chest_open') : c.img.setAlpha(0.45); ch.off = true; }
       }
     });
     // пограничные ворота на основной дороге: закрыты, пока жив хозяин края
@@ -489,7 +489,7 @@ export class GameScene extends Phaser.Scene {
     if (c.off || ((s.areas?.[A.id] || 0) & 2)) { this.floatText(c.x, c.ay - 120, 'Сундук пуст', '#a89878', 20); return; }
     if (!((s.areas?.[A.id] || 0) & 1)) { this.floatText(c.x, c.ay - 120, 'Заперт. Сначала одолейте вожака', '#ff9a6a', 20); return; }
     s.areas ||= {}; s.areas[A.id] = (s.areas[A.id] || 0) | 2;
-    c.off = true; c.img.setAlpha(0.45); c.label.setText('Пустой сундук');
+    c.off = true; this.textures.exists('p_chest_open') ? c.img.setTexture('p_chest_open') : c.img.setAlpha(0.45); c.label.setText('Пустой сундук');
     const lvl = this.zoneLevel(c.x);
     this.dropLoot(c.x - 30, c.ay, 'item', makeItem(lvl + 1, Math.max(2, rollRarity(0.2)), null, C));
     if (Math.random() < 0.5) this.dropLoot(c.x + 10, c.ay, 'item', makeItem(lvl, rollRarity(0.1), null, C));
@@ -1409,7 +1409,7 @@ export class GameScene extends Phaser.Scene {
     s.bosses = []; s.visited = [0]; s.areas = {}; s.ended = false; s.shopAt = -1;
     this.bossSpawned = {}; this.victoryShown = false;
     this.travel(0);
-    this.portals.forEach((p) => { if (p.kind === 'chest') { p.off = false; p.img.setAlpha(1); p.label.setText('Сундук (заперт)'); } });
+    this.portals.forEach((p) => { if (p.kind === 'chest') { p.off = false; p.img.setAlpha(1).setTexture('p_chest'); p.label.setText('Сундук (заперт)'); } });
     bus.emit('toast', `Сложность: ${diffName(s.diff || 0)}. Путь начинается снова.`);
     save();
   }
