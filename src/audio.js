@@ -157,14 +157,15 @@ function playFile(name) {
   FM.cur = name;
   if (prev && FM.el[prev]) { FM.g[prev].gain.setTargetAtTime(0, t, 0.9); const pe = FM.el[prev]; setTimeout(() => { if (FM.cur !== prev) pe.pause(); }, 4000); }
   const el = fileTrack(name);
-  if (!el) { synthLevel(true); return; }
+  if (!el) { synthLevel(name !== 'menu'); return; }
   FM.g[name].gain.setTargetAtTime(name === 'battle' ? 0.28 : 0.22, t, name === 'battle' ? 0.5 : 1.4);
   el.play().then(() => synthLevel(false)).catch(() => synthLevel(true));
 }
 // боевая тема включается не чаще раза в минуту и держится, пока бой не стихнет на 8 с
 const BATTLE_GAP = 60, BATTLE_TAIL = 8;
-export function setMusic({ biome, village, battle, cls }) {
+export function setMusic({ biome, village, battle, cls, menu }) {
   if (!ctx) return;
+  if (menu) { playFile('menu'); return; }
   const now = ctx.currentTime;
   if (battle) M.lastFight = now;
   let want = M.fileBattle || false;

@@ -1,8 +1,8 @@
 // Игровая сцена: широкая дорога (псевдо-3D), пять краёв, деревни, бой, лут, тайны.
 import Phaser from 'phaser';
-import { VIEW_H, GROUND_TOP, LANE_TOP, LANE_BOT, SEG, VILLAGE_W, BIOMES, MONSTERS, VILLAGE_NPCS, WORLD_LEN, ELDER, RUMORS, SECRETS, ENDING, villageX, biomeOf, inVillage, bossX, depthScale, AREAS, areaAt, diffName, LINKS, EXIT, BOSS_AT, wallX, roadLevel } from './world.js';
+import { VIEW_H, GROUND_TOP, LANE_TOP, LANE_BOT, SEG, VILLAGE_W, BIOMES, MONSTERS, VILLAGE_NPCS, WORLD_LEN, ELDER, RUMORS, SECRETS, ENDING, villageX, villageLayout, biomeOf, inVillage, bossX, depthScale, AREAS, areaAt, diffName, LINKS, EXIT, BOSS_AT, wallX, roadLevel } from './world.js';
 import { CLASSES } from './classes.js';
-import { RARITY, makeItem, UNIQUES, rollRarity, EPOCH_BY_ID } from './items.js';
+import { RARITY, makeItem, UNIQUES, rollRarity, EPOCH_BY_ID, SLOTS } from './items.js';
 import { buildTextures } from './tex.js';
 import { Rig, Puppet } from './rig.js';
 import { castSkill } from './skills.js';
@@ -17,13 +17,24 @@ const ell = (a, x, y) => Math.hypot(a.x - x, (a.y - y) * 2.2);
 const clampY = (y) => Phaser.Math.Clamp(y, LANE_TOP, LANE_BOT);
 const ART = () => window.ASH_ART || {};
 
+// дальние приёмы боссов краёв: снаряд (бросок/с неба) или удар из-под земли, цвет круга
+const BOSS_SPECIAL = {
+  grosh: [{ p: 'keg', c: 0xff8a2a, throw: true, sc: 0.45 }, { p: 'roots', c: 0x6ac040, sc: 0.75 }],
+  hydra: [{ p: 'acid', c: 0xc8e040, throw: true, sc: 0.4 }, { p: 'geyser', c: 0x40a8ff, sc: 0.9 }],
+  giant: [{ p: 'boulder', c: 0xd0d0d8, throw: true, sc: 0.6 }, { p: 'icicle', c: 0x80e0ff, sc: 0.85 }],
+  emberlord: [{ p: 'lava', c: 0xff4a1a, throw: true, sc: 0.5 }, { p: 'pillar', c: 0xffd040, sc: 0.95 }],
+  guardian: [{ p: 'spear', c: 0xb070ff, throw: true, sky: true, sc: 0.7 }, { p: 'bones', c: 0xf0e8d0, sc: 0.8 }],
+};
 export class GameScene extends Phaser.Scene {
   constructor() { super('game'); }
 
   preload() {
     // арт из Qwen (если собран) подменяет процедурные текстуры по ключу
     const art = ART();
-    Object.keys(art).forEach((k) => { if (!k.startsWith('it_') && !k.startsWith('ico_')) this.load.image(k, art[k]); });
+    Object.keys(art).forEach((k) => { if ((!k.startsWith('it_') || /^it_[a-z]+$/.test(k)) && !k.startsWith('ico_') && !k.startsWith('ui_')) this.load.image(k, art[k]); });
+    // фоны подземелий — отдельными файлами
+    [1, 2, 3, 4].forEach((i) => this.load.image(`dng_${i}`, `img/dng_${i}.jpg`));
+    this.load.on('progress', (p) => window.__loadProg?.(p));
   }
 
   create() {
@@ -42,6 +53,11 @@ export class GameScene extends Phaser.Scene {
       const ob = Math.floor((H.s.x || 0) / (H.s.seg || 9000));
       if (H.s.x < (H.s.seg || 9000) * BIOMES.length) H.s.x = villageX(Math.min(BIOMES.length - 1, ob)) + Math.min(VILLAGE_W - 200, Math.max(300, H.s.x % (H.s.seg || 9000)));
       H.s.tpBack = null; H.s.seg = SEG;
+    }
+    if ((H.s.wv || 1) < 3) { // планировка дорог и деревень изменилась: героя — в деревню его края
+      const A1 = areaAt(H.s.x), ob = A1 ? A1.bi : Math.min(BIOMES.length - 1, Math.floor(H.s.x / SEG));
+      if (A1 || inVillage(H.s.x)) H.s.x = villageX(ob) + 420;
+      H.s.tpBack = null; H.s.wv = 3;
     }
     const A0 = areaAt(H.s.x); if (A0) { H.s.x = A0.entry + 80; H.s.y = LANE_TOP + 60; }
     this.cur = -1; this.curKey = null; this.area = null; this.showBiome(biomeOf(H.s.x), true);
@@ -147,7 +163,9 @@ export class GameScene extends Phaser.Scene {
       add(`ravine_${i}`, 0, 380, 0.7, 0, 7.5); ground(0xb4b0aa);
     }
     if (kind === 'cave') {
-      add(`cave_${i}`, 0, VIEW_H, 0.25, 0, 0); ground(0x8a8a96); dark = true;
+      if (this.textures.exists(`dng_${i}`)) { const bg = add(`dng_${i}`, 0, VIEW_H, 0.25, 0, 0); const sh = this.textures.get(`dng_${i}`).getSourceImage().height; bg.tileScaleX = bg.tileScaleY = VIEW_H / sh; }
+      else add(`cave_${i}`, 0, VIEW_H, 0.25, 0, 0);
+      ground(0x8a8a96); dark = true;
       add('cave_top', 0, 150, 1.15, 0, 7.6);
     }
     const fr = this.add.tileSprite(0, VIEW_H, W, 90, kind === 'cave' ? 'front_4' : `front_${i}`).setOrigin(0, 1).setScrollFactor(0).setDepth(5000).setAlpha(0.9);
@@ -191,22 +209,30 @@ export class GameScene extends Phaser.Scene {
       o.setScale(sc * (ART()[key] ? 330 / src.height : 1));
       return o;
     };
-    if (vi === 0) { this.gateImg = put('gate', x0 + 170, by + 10, 1); if (ART().b_gate) this.gateImg.setScale(560 / this.gateImg.texture.getSourceImage().height); }
-    put('elder', x0 + 640, by, 0.95); put('shop', x0 + 1060, by, 0.95);
-    put('smith', x0 + 1480, by, 0.95); put('inn', x0 + 1880, by, 0.95);
-    const wp = put('waypoint', x0 + 2120, by + 6, ART()[`b_waypoint_${vi}`] ? 0.62 : ART().b_waypoint ? 0.75 : 1);
+    if (vi === 0) {
+      // городская стена Ашерона и запертые ворота
+      if (this.textures.exists('b_citywall')) {
+        const ws = this.add.image(0, 0, 'b_citywall'); const sh = 470 / ws.texture.getSourceImage().height; ws.destroy();
+        for (let k = 0; k < 4; k++) { const w = this.add.image(x0 + 40 - k * 330, by + 8, 'b_citywall').setOrigin(0.5, 1).setScale(sh).setDepth(by - 210).setFlipX(k % 2 === 1); }
+      }
+      this.gateImg = put('gate', x0 + 170, by + 10, 1); if (ART().b_gate) this.gateImg.setScale(560 / this.gateImg.texture.getSourceImage().height);
+    }
+    // дома в полтора раза крупнее, у каждой деревни своя расстановка
+    const VL = villageLayout(vi), HOUSE = { elder: 'elder', merchant: 'shop', smith: 'smith', inn: 'inn' };
+    Object.entries(HOUSE).forEach(([n, kind]) => { const l = VL[n]; const o = put(kind, x0 + l.dx, by + l.dy, 1.42 * l.sc); o.setFlipX(l.flip).setDepth(by + l.dy - 200); });
+    const wp = put('waypoint', x0 + VL.waypoint.dx, by + 6, ART()[`b_waypoint_${vi}`] ? 0.8 : ART().b_waypoint ? 0.75 : 1);
     if (vi > 0 && !ART()[`b_waypoint_${vi}`]) wp.setTint([0xffffff, 0xc8f0c0, 0xd8e8ff, 0xffc0a0, 0xd8c0ff][vi]);
-    if (!ART()[`b_shop_${vi}`]) { const st = put('stall', x0 + 1210, by + 16, 0.9); if (vi > 0) st.setTint([0, 0xb0c090, 0xc0d0f0, 0xd09070, 0xb0a0d0][vi]); }
-    if (!ART()[`b_smith_${vi}`]) put('anvil', x0 + 1600, by + 22, 0.9);
+    if (!ART()[`b_shop_${vi}`]) { const st = put('stall', x0 + VL.merchant.dx + 150, by + 16, 0.9); if (vi > 0) st.setTint([0, 0xb0c090, 0xc0d0f0, 0xd09070, 0xb0a0d0][vi]); }
+    if (!ART()[`b_smith_${vi}`]) put('anvil', x0 + VL.smith.dx + 120, by + 22, 0.9);
     const lamp = [0xffb060, 0xc8f07a, 0xffc890, 0xff6a20, 0xa080ff][vi];
-    [430, 980, 1400, 1760, 2240].forEach((dx) => {
+    [430, ...['elder', 'merchant', 'smith', 'inn'].map((n) => VL[n].dx + 300), VL.waypoint.dx + 140].forEach((dx) => {
       const x = x0 + dx;
       this.add.rectangle(x, by + 4, 6, 110, vi === 4 ? 0x1a1424 : 0x2a1a10).setOrigin(0.5, 1).setDepth(by - 199);
       this.add.rectangle(x, by - 106, 18, 20, lamp).setStrokeStyle(3, 0x1b130d).setDepth(by - 199);
       this.lights.push(this.add.image(x, by - 100, 'fx_glow').setScale(2.6).setTint(lamp).setAlpha(0.35).setBlendMode('ADD').setDepth(by - 198));
     });
     VILLAGE_NPCS.forEach((n) => {
-      const o = { kind: n.kind, vi, name: n.name[vi], x: x0 + n.dx + (n.kind === 'waypoint' ? 0 : 70), y: LANE_TOP - 4 };
+      const o = { kind: n.kind, vi, name: n.name[vi], x: x0 + VL[n.kind].dx + (n.kind === 'waypoint' ? 0 : 90), y: LANE_TOP - 4 };
       if (n.kind !== 'waypoint') {
         const ak = `npc_${n.kind}_${vi}`;
         if (this.textures.exists(ak)) o.rig = new Puppet(this, o.x, o.y, ak, 215);
@@ -247,8 +273,16 @@ export class GameScene extends Phaser.Scene {
     r.setWeapon(ok(g.w)); r.setShield(ok(g.s));
     ['helm', 'chest', 'gloves', 'boots'].forEach((sl) => r.setGear(sl, ok(g[sl]), sl === 'chest' ? ok(g.sk) : null));
   }
+  // облик героя по качеству экипировки: всё не ниже редкого — синий, уникального — жёлтый, эпохального — оранжевый
+  heroTier() {
+    const C = CLASSES[H.s.cls], need = SLOTS.filter((sl) => sl !== 'shield' || C.shield);
+    const minR = Math.min(...need.map((sl) => (H.s.equip[sl] ? H.s.equip[sl].rarity : -1)));
+    return minR >= 5 ? 'orange' : minR >= 4 ? 'yellow' : minR >= 2 ? 'blue' : '';
+  }
+  heroKey() { const t = this.heroTier(), k = `herosp_${H.s.cls}${t ? `_${t}` : ''}`; return this.textures.exists(k) ? k : `herosp_${H.s.cls}`; }
   applyGear() {
     const r = this.hero;
+    if (r instanceof Puppet) { const k = this.heroKey(); if (r.img.texture.key !== k && this.textures.exists(k)) { r.setKey(k, 262); this.ringFx?.(r.x, r.y - 120, 0xffe08a, 200); } }
     this.myGear = this.gearKeys(H.s.equip);
     this.dressRig(r, this.myGear);
     this.refreshProcs();
@@ -261,7 +295,8 @@ export class GameScene extends Phaser.Scene {
 
   // Портрет героя для окна снаряжения: та же кукла с той же одеждой, снятая в текстуру
   heroPortrait(cb) {
-    if (ART()[`herosp_${H.s.cls}`]) { cb(ART()[`herosp_${H.s.cls}`]); return; }
+    const pk = this.heroKey?.() || `herosp_${H.s.cls}`;
+    if (ART()[pk]) { cb(ART()[pk]); return; }
     try {
       const r = new Rig(this, 0, 0, H.s.cls, 1.12);
       this.dressRig(r, this.gearKeys(H.s.equip));
@@ -358,6 +393,7 @@ export class GameScene extends Phaser.Scene {
     if (A) cam.setBounds(A.x0, 0, A.len, VIEW_H); else cam.setBounds(0, 0, WORLD_LEN, VIEW_H);
   }
   buildPortals() {
+    this.gates = [];
     const P = (o) => {
       const img = this.add.image(o.x, o.iy, o.key).setOrigin(0.5, o.decal ? 0.5 : 1).setDepth(o.decal ? -20 : o.iy - 220).setScale(o.sc || 1);
       if (o.tint) img.setTint(o.tint);
@@ -372,8 +408,8 @@ export class GameScene extends Phaser.Scene {
     const marker = (from, x, to, tx) => {
       const A = areaOf(to), F = areaOf(from), dest = { x: tx, y: LANE_TOP + 60, A };
       const caveTint = [0xb08a70, 0x90a080, 0xc0d0e8, 0xa07060, 0x8070a0];
-      if (A?.kind === 'cave') return P({ x, iy: UP_Y, ay: LANE_TOP + 20, key: 'p_cave', sc: 1.3, lh: 360, name: `Пещера: ${A.name}  ▲`, dir: 'up', to: dest, tint: caveTint[A.bi] });
-      if (F?.kind === 'cave') return P({ x, iy: UP_Y, ay: LANE_TOP + 20, key: 'p_cave', sc: 1.3, lh: 360, name: `Выход: ${roadName(to)}  ▲`, dir: 'up', to: dest, tint: 0xfff0c8 });
+      if (A?.kind === 'cave') return P({ x, iy: UP_Y, ay: LANE_TOP + 20, key: this.textures.exists(`p_dungeon_${A.bi}`) ? `p_dungeon_${A.bi}` : 'p_cave', sc: this.textures.exists(`p_dungeon_${A.bi}`) ? 0.95 : 1.3, lh: 360, name: `Пещера: ${A.name}  ▲`, dir: 'up', to: dest, tint: caveTint[A.bi] });
+      if (F?.kind === 'cave') return P({ x, iy: UP_Y, ay: LANE_TOP + 20, key: this.textures.exists(`p_dungeon_${F.bi}`) ? `p_dungeon_${F.bi}` : 'p_cave', sc: this.textures.exists(`p_dungeon_${F.bi}`) ? 0.95 : 1.3, lh: 360, name: `Выход: ${roadName(to)}  ▲`, dir: 'up', to: dest, tint: 0xfff0c8 });
       const d = roadLevel(to) - roadLevel(from);
       if (d > 0) return P({ x, iy: UP_Y, ay: LANE_TOP + 20, key: 'p_up', name: `Наверх: ${roadName(to)}  ▲`, dir: 'up', to: dest, lh: 250 });
       if (d < 0) return P({ x, iy: LOW_Y, ay: LOW_Y, key: 'p_down', decal: true, name: `Вниз: ${roadName(to)}  ▼`, dir: 'down', to: { ...dest, y: LANE_BOT - 40 } });
@@ -384,7 +420,9 @@ export class GameScene extends Phaser.Scene {
       const end = A.x0 + A.len - 220;
       if (A.end === 'exit') {
         const nv = BIOMES[A.bi + 1];
-        P({ x: end, iy: UP_Y, ay: LANE_TOP + 20, key: 'p_fork', name: `${nv ? `Дорога к деревне ${nv.village}` : 'К краю дороги'}  ▲`, dir: 'up', to: { x: bossX(A.bi) + 330, y: LANE_TOP + 60, A: null }, lh: 230, col: '#ffe08a' });
+        const gk = this.textures.exists('p_gate_open') ? (H.s.bosses.includes(A.bi) ? 'p_gate_open' : 'p_gate_closed') : 'p_fork';
+        const gp = P({ x: end, iy: UP_Y + 6, ay: LANE_TOP + 20, key: gk, sc: gk === 'p_fork' ? 1 : 0.8, name: `${nv ? `Ворота к деревне ${nv.village}` : 'Ворота к краю дороги'}  ▲`, dir: 'up', to: { x: bossX(A.bi) + 330, y: LANE_TOP + 60, A: null }, lh: 440, col: '#ffe08a' });
+        if (gk !== 'p_fork') this.gates.push({ bi: A.bi, img: gp.img });
       } else if (A.end === 'dead') {
         const entry = LINKS.find((L) => L.b.road === A.id && L.a.road === 'm');
         P({ x: end, iy: LANE_TOP + 40, ay: LANE_TOP + 40, key: 'p_portal', name: 'Портал ко входу', dir: 'any', to: { x: (entry?.a.x ?? A.entry) + 90, y: LANE_TOP + 60, A: null }, col: '#bfe0ff', lh: 290 });
@@ -392,6 +430,12 @@ export class GameScene extends Phaser.Scene {
         ch.kind = 'chest'; ch.A = A;
         if ((H.s.areas?.[A.id] || 0) & 2) { ch.img.setAlpha(0.45); ch.off = true; }
       }
+    });
+    // пограничные ворота на основной дороге: закрыты, пока жив хозяин края
+    BIOMES.forEach((B, bi) => {
+      if (EXIT[bi] !== 'm' || bi >= BIOMES.length - 1 || !this.textures.exists('p_gate_open')) return;
+      const img = this.add.image(bossX(bi) + 470, UP_Y + 6, H.s.bosses.includes(bi) ? 'p_gate_open' : 'p_gate_closed').setOrigin(0.5, 1).setScale(0.8).setDepth(UP_Y - 214);
+      this.gates.push({ bi, img });
     });
     // завалы на основной дороге, если выход из края на другой дороге
     this.walls = [];
@@ -538,7 +582,7 @@ export class GameScene extends Phaser.Scene {
     if (n.kind === 'waypoint') return bus.emit('waypoint', n);
     if (n.kind === 'elder') {
       const lines = [...ELDER[n.vi]];
-      if (n.vi === 0 && s.ended) lines.push('«Свет над вратами горит. Это ты сделал? Тогда, может, и тебе пора домой».');
+      if (n.vi === 0 && s.ended) lines.push('Свет над вратами горит. Это ты сделал? Тогда, может, и тебе пора домой.');
       return bus.emit('dialog', { name: n.name, lines });
     }
     if (n.kind === 'inn') {
@@ -658,8 +702,10 @@ export class GameScene extends Phaser.Scene {
     if (def.tint && !this.textures.exists(ak)) { rig.tintAll = def.tint; rig.restoreTint(); }
     rig.face(-1);
     // сложность: с «Кошмара» враги намного крепче и злее, каждая следующая — ещё сильнее
-    const df = H.s.diff || 0, dHp = df ? 2.5 * Math.pow(2.4, df - 1) : 1, dDm = df ? 1.6 * Math.pow(1.7, df - 1) : 1;
-    const hpK = (1 + 0.16 * (lvl - 1)) * dHp, dK = (1 + 0.1 * (lvl - 1)) * dDm;
+    // сила и здоровье: ×2 за каждый следующий край и ×4 за каждую сложность (в первом крае «Кошмара» — ×4)
+    const df = H.s.diff || 0, bi = biomeOf(x), mul = Math.pow(2, bi) * Math.pow(4, df);
+    const inZone = Math.max(0, lvl - (1 + bi * 6 + df * 24)); // небольшой рост внутри края
+    const hpK = mul * (1 + 0.04 * inZone), dK = mul * (1 + 0.025 * inZone);
     const e = {
       type, def, rig, lvl, x, y,
       hp: Math.round(def.hp * hpK * (def.champ ? 6 : def.elite ? 1.6 : 1)), maxHp: Math.round(def.hp * hpK * (def.champ ? 6 : def.elite ? 1.6 : 1)), dmg: def.dmg * dK,
@@ -1066,6 +1112,8 @@ export class GameScene extends Phaser.Scene {
     if (e.def.boss) {
       const bi = biomeOf(e.x);
       if (!s.bosses.includes(bi)) s.bosses.push(bi);
+      // ворота края распахиваются
+      (this.gates || []).filter((g) => g.bi === bi).forEach((g) => { this.tweens.add({ targets: g.img, scaleY: g.img.scaleY * 0.97, yoyo: true, duration: 160, repeat: 2, onComplete: () => g.img.setTexture('p_gate_open') }); this.floatText?.(g.img.x, g.img.y - 440, 'Ворота открыты!', '#ffe08a'); });
       bus.emit('boss', null);
       for (let i = 0; i < 4; i++) this.dropLoot(e.x - 60 + i * 40, e.y, 'item', makeItem(e.lvl + 1, i === 0 ? 5 : i === 1 ? 4 : Math.max(2, rollRarity(0.2)), null, C));
       if (bi === BIOMES.length - 1 && !s.ended) { s.ended = true; this.time.delayedCall(1200, () => bus.emit('dialog', { name: 'Край дороги', lines: [...ENDING, ...(s.pages.length >= 5 ? ['Пять страниц записок складываются в одну. Теперь ты помнишь своё имя.'] : [])], page: true, then: () => { this.victoryShown = true; bus.emit('victory'); } })); }
@@ -1204,6 +1252,11 @@ export class GameScene extends Phaser.Scene {
       if (ad <= e.def.range && Math.abs(tgt.y - e.y) < (e.def.ranged ? 200 : 70) && e.cd <= 0 && e.attacking <= 0) {
         e.cd = e.def.atkCd * rnd(0.85, 1.2); e.attacking = e.def.boss ? 0.55 : 0.35;
         e.rig.play(e.def.ranged ? 'cast' : e.def.boss ? 'slash' : pick(['slash', 'stab']), e.def.boss ? 0.8 : 0.55);
+      }
+      // дальние приёмы боссов: круг на земле, через миг — удар (можно увернуться)
+      if (e.def.boss && BOSS_SPECIAL[e.type]) {
+        e.spT = (e.spT ?? 3.5) - dt;
+        if (e.spT <= 0 && ad < 950 && e.attacking <= 0 && tgt.hero) { e.spT = rnd(4.5, 7); this.bossSpecial(e); }
       }
       let nx = e.x + mx * dt;
       const vi = biomeOf(e.x);
@@ -1358,6 +1411,38 @@ export class GameScene extends Phaser.Scene {
   }
 
   // Сбит с ног: герой падает, не двигается и не бьёт
+  bossSpecial(e) {
+    const opts = BOSS_SPECIAL[e.type], a = opts[Math.floor(Math.random() * opts.length)];
+    const tx = this.hero.x + rnd(-40, 40), ty = this.hy, RX = 120, RY = 42, T = 1.3;
+    e.rig.play('cast', 0.7); e.attacking = 0.5;
+    const g = this.add.graphics().setDepth(ty - 5);
+    const st = { t: 0 };
+    this.tweens.add({ targets: st, t: 1, duration: T * 1000, onUpdate: () => {
+      g.clear(); g.lineStyle(4, a.c, 0.9); g.strokeEllipse(tx, ty, RX * 2, RY * 2);
+      g.fillStyle(a.c, 0.18 + 0.22 * st.t); g.fillEllipse(tx, ty, RX * 2 * st.t, RY * 2 * st.t);
+    } });
+    const key = `bfx_${a.p}`, has = this.textures.exists(key);
+    if (a.throw && has) { // летит от босса по дуге (или падает с неба)
+      const sx = a.sky ? tx - 160 : e.x, sy = a.sky ? ty - 900 : e.y - 160 * e.def.scale;
+      const pr = this.add.image(sx, sy, key).setOrigin(0.5, 0.5).setDepth(ty + 50).setScale(a.sc || 0.55);
+      const k = { t: 0 };
+      this.time.delayedCall((T - 0.6) * 1000, () => this.tweens.add({ targets: k, t: 1, duration: 600, ease: 'Quad.easeIn', onUpdate: () => {
+        pr.x = sx + (tx - sx) * k.t; pr.y = sy + (ty - 30 - sy) * k.t - (a.sky ? 0 : Math.sin(k.t * Math.PI) * 260); pr.rotation += a.sky ? 0 : 0.18;
+      }, onComplete: () => pr.destroy() }));
+    }
+    this.time.delayedCall(T * 1000, () => {
+      g.destroy();
+      if (has && !a.throw) { // вырывается из земли
+        const sp = this.add.image(tx, ty + 20, key).setOrigin(0.5, 1).setDepth(ty + 10).setScale(a.sc || 0.7, 0.05);
+        this.tweens.add({ targets: sp, scaleY: a.sc || 0.7, duration: 140, ease: 'Back.easeOut', onComplete: () => this.tweens.add({ targets: sp, alpha: 0, delay: 600, duration: 400, onComplete: () => sp.destroy() }) });
+      }
+      this.ringFx(tx, ty, a.c, 160); this.cameras.main.shake(160, 0.006); sfx.hit(true);
+      const hx = this.hero.x, hy = this.hy;
+      const inside = ((hx - tx) / RX) ** 2 + ((hy - ty) / RY) ** 2 <= 1 && this.jumpY > -60;
+      if (inside && e.hp > 0) { this.hitHero(e.dmg * 1.4, e); this.knockDown(Math.sign(hx - tx) || 1); }
+    });
+  }
+
   knockDown(dir) {
     if (this.heroDown > 0 || this.invuln > 0) return;
     this.heroDown = 1.0; this.hero.frozen = true;

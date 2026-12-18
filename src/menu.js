@@ -18,7 +18,12 @@ const LORE = {
 const esc = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const img = (c) => `img/cls_${c}.jpg`;
 
+import { audioInit, setMusic } from './audio.js';
 export function showMenu(root, { onPlay, onCreate }) {
+  // музыка главного меню — с первого касания (браузер не даёт звук раньше)
+  const startMusic = () => { audioInit(); setMusic({ menu: true }); };
+  root.addEventListener('pointerdown', startMusic, { once: true });
+  root.addEventListener('keydown', startMusic, { once: true });
   let mode = listChars().length ? 'list' : 'create';
   let cur = 'barbarian', name = '', auto = true, delArm = null;
   const draw = () => {

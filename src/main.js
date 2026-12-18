@@ -1,10 +1,10 @@
 import Phaser from 'phaser';
 import { VIEW_H, AREAS } from './world.js';
-import { H, newHero, save, loadChar, newCharId } from './state.js';
+import { H, newHero, save, loadChar, newCharId, bus } from './state.js';
 import { showMenu } from './menu.js';
 import { GameScene, G } from './game.js';
 import { initUI } from './ui.js';
-import { audioInit } from './audio.js';
+import { audioInit, setMusic } from './audio.js';
 import { makeItem } from './items.js';
 import { CLASSES } from './classes.js';
 import { netStart, player } from './net.js';
@@ -35,7 +35,7 @@ function start() {
     scene: [GameScene],
   });
   window.__game = game;
-  window.__H = H;
+  window.__H = H; window.__bus = bus;
   window.__AREAS = AREAS;
   window.__mk = (l, r, slot) => makeItem(l, r, slot || null, { id: H.s.cls, ...CLASSES[H.s.cls] });
 }
@@ -54,8 +54,36 @@ showMenu(title, {
 });
 
 let uiReady = false;
+// экран загрузки: герои в кольце монстров и прогресс-бар
+function showLoading() {
+  let el = document.getElementById('loading');
+  if (!el) {
+    el = document.createElement('div'); el.id = 'loading';
+    el.innerHTML = '<div class="ld-img"></div><div class="ld-box"><div class="ld-title">Ашерон</div><div class="ld-bar"><i></i><b></b></div><div class="ld-tip"></div></div>';
+    document.body.appendChild(el);
+  }
+  const tips = ['Зелья пьются сами, когда здоровья мало.', 'Сундук в конце подземелья — с телепортом домой.', 'Круг на земле — знак удара босса. Уходите из круга!', 'Ворота края откроются, когда падёт его хозяин.', 'Перк выбирается последним очком навыка — второй перк закроется.', 'Каждый новый край вдвое опаснее прежнего.'];
+  el.querySelector('.ld-tip').textContent = tips[Math.floor(Math.random() * tips.length)];
+  el.classList.remove('done'); el.hidden = false;
+  let shown = 0, target = 0.05; const t0 = performance.now();
+  const bar = el.querySelector('.ld-bar i'), pct = el.querySelector('.ld-bar b');
+  window.__loadProg = (p) => { target = Math.max(target, 0.05 + 0.85 * p); };
+  let ready = false, fin = false;
+  const finish = () => { if (fin) return; fin = true; bar.style.width = '100%'; pct.textContent = '100%'; el.classList.add('done'); setTimeout(() => { el.hidden = true; }, 700); };
+  bus.on('ready', () => { ready = true; target = 1; setTimeout(finish, 2200); });
+  const tick = () => {
+    if (fin) return;
+    shown += (target - shown) * 0.12;
+    bar.style.width = `${(shown * 100).toFixed(1)}%`; pct.textContent = `${Math.round(shown * 100)}%`;
+    if (ready && shown > 0.985 && performance.now() - t0 > 1400) { finish(); return; }
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+}
+
 function begin() {
-  audioInit();
+  audioInit(); setMusic({ menu: true });
+  showLoading();
   title.hidden = true;
   if (!uiReady) { initUI(); uiReady = true; }
   layout();

@@ -196,6 +196,12 @@ export class Puppet {
   get x() { return this.root.x; } set x(v) { this.root.x = v; }
   get y() { return this.root.y; } set y(v) { this.root.y = v; }
   applyFlip() { this.img.scaleX = this.k * (this.facesLeft ? -this.facing : this.facing); }
+  // смена облика (например, синий/жёлтый/оранжевый комплект героя)
+  setKey(key, height) {
+    const src = this.scene.textures.get(key).getSourceImage();
+    this.k = height / src.height; this.img.setTexture(key); this.img.setScale(this.k); this.applyFlip();
+    this.shadow.setScale(Math.max(1, (src.width * this.k) / 90), 1.2);
+  }
   face(d) { if (d && d !== this.facing && !this.dead) { this.facing = d; this.applyFlip(); } }
   play(type, dur) { this.action = { type, t: 0, dur }; }
   flash(color = 0xffffff) { this.img.setTintFill(color); this.scene.time.delayedCall(70, () => this.restoreTint()); }

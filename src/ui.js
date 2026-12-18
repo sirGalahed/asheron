@@ -234,10 +234,11 @@ export function openSkills() {
       const full = k.e[i] >= MAX_EXT, chosen = k.p[i];
       const perks = full ? perksFor(d.exts[i]).map((P, j) => {
         const st = chosen === j ? 'taken' : chosen === 0 || chosen === 1 ? 'barred' : canPerk(id, i) ? 'open' : 'wait';
-        return `<button class="perk ${st}" data-perk="${id}:${i}:${j}" ${st === 'open' ? '' : 'disabled'}><b>${st === 'barred' ? '✕ ' : st === 'taken' ? '✦ ' : '◆ '}${esc(P.n)}</b><span>${esc(P.d)}</span></button>`;
+        // перк берётся вложением ещё одного очка в маленький кружок, как в умении; второй закрывается
+        return `<div class="perk2 ${st}"><button class="pp" data-perk="${id}:${i}:${j}" ${st === 'open' ? '' : 'disabled'} title="${st === 'open' ? 'Вложить очко в этот перк' : st === 'taken' ? 'Перк взят' : st === 'barred' ? 'Закрыт: выбран другой перк' : 'Нужно очко навыков'}" aria-label="Выбрать перк ${esc(P.n)}"></button><div><b>${esc(P.n)}</b><span>${esc(P.d)}</span></div></div>`;
       }).join('') : '';
       return `<div class="ext ${full ? 'full' : ''}"><div class="eh"><b>${esc(nm)}</b>${pips(k.e[i], MAX_EXT)}${has && k.e[i] < MAX_EXT ? `<button class="up" data-ext="${id}:${i}" ${canExt(id, i) ? '' : 'disabled'} aria-label="Улучшить">+</button>` : ''}</div>
-        <p>${esc(t)}</p>${full ? `<div class="perks"><small>Перк на 3/3 — выберите один, второй закроется:</small>${perks}</div>` : ''}</div>`;
+        <p>${esc(t)}</p>${full ? `<div class="perks"><small>Перк: вложите очко в один кружок — второй закроется</small>${perks}</div>` : ''}</div>`;
     }).join('');
     return `<div class="sk ${has ? '' : 'off'}">
       <div class="skh"><img src="${skillIcon(id, d.color)}" alt=""><div><b>${esc(d.name)}</b><span>${esc(d.desc)}</span>${has ? `<small>${statLine(id, k)}</small>` : ''}</div>
@@ -420,7 +421,7 @@ export function openSmith() {
   const vi = biomeIdx();
   const html = `
     <header><h2>${['Кузнец Тордвин', 'Кузнец Яков', 'Кузнец Брок', 'Кузнец Огнеслав', 'Кузнец Безымянный'][vi]}</h2><span class="pts">${s.gold} зол.</span><button data-close class="x" aria-label="Закрыть">✕</button></header>
-    <p class="sub">«Сломал — неси. Потерял — не неси».</p>
+    <p class="sub">Сломал — неси. Потерял — не неси.</p>
     ${items.length ? `<div class="rep">${items.map((it, i) => `
       <div class="reprow r${it.rarity}"><img src="${itemIcon(it)}" alt=""><div><b style="color:${RARITY[it.rarity].color}">${esc(it.name)}</b><span class="durbar"><i style="width:${(it.dur / it.maxDur) * 100}%"></i></span><small>${it.dur} / ${it.maxDur}</small></div>
       <button data-rep="${i}" ${s.gold >= repairCost(it) ? '' : 'disabled'}>Починить · ${repairCost(it)}</button></div>`).join('')}</div>
@@ -463,7 +464,7 @@ function showVictory() {
     <h2>Путь пройден</h2>
     <div class="victory">
       <p class="sub">Страж пал, и дорога Ашерона замкнулась кольцом. Вас вернёт в ${esc(BIOMES[0].village)}, где путь начнётся снова.</p>
-      <p>Сейчас сложность: <b>${esc(diffName(d))}</b>. На «${esc(diffName(d + 1))}» монстры на 24 уровня сильнее, а добыча богаче.</p>
+      <p>Сейчас сложность: <b>${esc(diffName(d))}</b>. На «${esc(diffName(d + 1))}» монстры вчетверо крепче и злее (и каждый новый край — ещё вдвое), а добыча богаче.</p>
       <p class="hint">Уровень, навыки, вещи и золото остаются с вами. Боссы, деревни и сундуки на путях открываются заново.</p>
     </div>
     <footer><button class="ghost" id="stay">Пройти снова: «${esc(diffName(d))}»</button><button id="harder">Сложность «${esc(diffName(d + 1))}»</button></footer>`, 'center');
