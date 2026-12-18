@@ -214,9 +214,9 @@ export class GameScene extends Phaser.Scene {
       // городская стена Ашерона и запертые ворота
       if (this.textures.exists('b_citywall')) {
         const ws = this.add.image(0, 0, 'b_citywall'); const sh = 470 / ws.texture.getSourceImage().height; ws.destroy();
-        for (let k = 0; k < 4; k++) { const w = this.add.image(x0 + 40 - k * 330, by + 8, 'b_citywall').setOrigin(0.5, 1).setScale(sh).setDepth(by - 210).setFlipX(k % 2 === 1); }
+        for (let k = 0; k < 4; k++) { const w = this.add.image(x0 + 40 - k * 330, LANE_BOT - 6, 'b_citywall').setOrigin(0.5, 1).setScale(sh * 1.15).setDepth(LANE_BOT + 40).setFlipX(k % 2 === 1); }
       }
-      this.gateImg = put('gate', x0 + 170, by + 10, 1); if (ART().b_gate) this.gateImg.setScale(560 / this.gateImg.texture.getSourceImage().height);
+      this.gateImg = put('gate', x0 + 170, LANE_BOT - 4, 1).setDepth(LANE_BOT + 41); if (ART().b_gate) this.gateImg.setScale(620 / this.gateImg.texture.getSourceImage().height);
     }
     // дома в полтора раза крупнее, у каждой деревни своя расстановка
     const VL = villageLayout(vi), HOUSE = { elder: 'elder', merchant: 'shop', smith: 'smith', inn: 'inn' };
@@ -436,7 +436,8 @@ export class GameScene extends Phaser.Scene {
     // пограничные ворота на основной дороге: закрыты, пока жив хозяин края
     BIOMES.forEach((B, bi) => {
       if (EXIT[bi] !== 'm' || bi >= BIOMES.length - 1 || !this.textures.exists('p_gate_open')) return;
-      const img = this.add.image(bossX(bi) + 470, UP_Y + 6, H.s.bosses.includes(bi) ? 'p_gate_open' : 'p_gate_closed').setOrigin(0.5, 1).setScale(0.8).setDepth(UP_Y - 214);
+      const open = H.s.bosses.includes(bi);
+      const img = this.add.image(bossX(bi) + 470, LANE_BOT - 6, open ? 'p_gate_open' : 'p_gate_closed').setOrigin(0.5, 1).setScale(1).setDepth(open ? LANE_TOP - 30 : LANE_BOT + 40);
       this.gates.push({ bi, img });
     });
     // завалы на основной дороге, если выход из края на другой дороге
@@ -444,7 +445,7 @@ export class GameScene extends Phaser.Scene {
     BIOMES.forEach((B, bi) => {
       if (EXIT[bi] === 'm') return;
       const x = wallX(bi);
-      const img = this.add.image(x, LANE_BOT + 20, 'p_wall').setOrigin(0.5, 1).setDepth(LANE_BOT + 30);
+      const img = this.add.image(x, LANE_BOT - 20, 'p_wall').setOrigin(0.5, 1).setScale(1.7).setDepth(LANE_BOT + 30);
       const label = this.add.text(x, LANE_TOP - 140, 'Завал. Путь дальше — по другой дороге края', { fontFamily: 'Georgia, serif', fontSize: '19px', color: '#ffb080', stroke: '#1b130d', strokeThickness: 5, align: 'center', wordWrap: { width: 300 } }).setOrigin(0.5).setDepth(4000).setAlpha(0);
       this.walls.push({ x, img, label });
     });
@@ -1120,7 +1121,7 @@ export class GameScene extends Phaser.Scene {
       const bi = biomeOf(e.x);
       if (!s.bosses.includes(bi)) s.bosses.push(bi);
       // ворота края распахиваются
-      (this.gates || []).filter((g) => g.bi === bi).forEach((g) => { this.tweens.add({ targets: g.img, scaleY: g.img.scaleY * 0.97, yoyo: true, duration: 160, repeat: 2, onComplete: () => g.img.setTexture('p_gate_open') }); this.floatText?.(g.img.x, g.img.y - 440, 'Ворота открыты!', '#ffe08a'); });
+      (this.gates || []).filter((g) => g.bi === bi).forEach((g) => { this.tweens.add({ targets: g.img, scaleY: g.img.scaleY * 0.97, yoyo: true, duration: 160, repeat: 2, onComplete: () => { g.img.setTexture('p_gate_open'); if (g.img.y > LANE_TOP + 40) g.img.setDepth(LANE_TOP - 30); } }); this.floatText?.(g.img.x, g.img.y - 440, 'Ворота открыты!', '#ffe08a'); });
       bus.emit('boss', null);
       for (let i = 0; i < 4; i++) this.dropLoot(e.x - 60 + i * 40, e.y, 'item', makeItem(e.lvl + 1, i === 0 ? 5 : i === 1 ? 4 : Math.max(2, rollRarity(0.2)), null, C));
       if (bi === BIOMES.length - 1 && !s.ended) { s.ended = true; this.time.delayedCall(1200, () => bus.emit('dialog', { name: 'Край дороги', lines: [...ENDING, ...(s.pages.length >= 5 ? ['Пять страниц записок складываются в одну. Теперь ты помнишь своё имя.'] : [])], page: true, then: () => { this.victoryShown = true; bus.emit('victory'); } })); }
@@ -1414,6 +1415,7 @@ export class GameScene extends Phaser.Scene {
     s.bosses = []; s.visited = [0]; s.areas = {}; s.ended = false; s.shopAt = -1;
     this.bossSpawned = {}; this.victoryShown = false;
     this.travel(0);
+    (this.gates || []).forEach((gt) => { gt.img.setTexture('p_gate_closed'); if (gt.img.y > LANE_TOP + 40) gt.img.setDepth(LANE_BOT + 40); });
     this.portals.forEach((p) => { if (p.kind === 'chest') { p.off = false; p.img.setAlpha(1).setTexture('p_chest'); p.label.setText('Сундук (заперт)'); } });
     bus.emit('toast', `Сложность: ${diffName(s.diff || 0)}. Путь начинается снова.`);
     save();

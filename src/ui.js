@@ -313,7 +313,11 @@ const cell = (it, attrs) => it
   : `<div class="cell empty"></div>`;
 
 let invPortrait = null, lastTap = null;
-const pickOn = (r) => H.s.pick?.[r] !== false; // по умолчанию подбирается всё
+// фильтр «подбирать»: в сохранении героя и запасной копией в браузере
+const pickOn = (r) => {
+  if (!H.s.pick) { try { H.s.pick = JSON.parse(localStorage.getItem('asheron-pick') || 'null') || undefined; } catch (e) { /* нет */ } }
+  return H.s.pick?.[r] !== false; // по умолчанию подбирается всё
+};
 export function openInventory() {
   const s = H.s, st = stats();
   const droppable = s.bag.filter((it) => !pickOn(it.rarity)); // снятые фильтры: выбросить и не подбирать
@@ -361,7 +365,7 @@ export function openInventory() {
   m.querySelectorAll('[data-bag]').forEach((b) => (b.onclick = () => pickCell(b, { it: s.bag[+b.dataset.bag], where: 'bag' })));
   m.querySelectorAll('[data-eq]').forEach((b) => (b.onclick = () => pickCell(b, { it: s.equip[b.dataset.eq], where: 'eq' })));
   if (selected) m.querySelectorAll('[data-bag],[data-eq]').forEach((b) => { const it = b.dataset.bag ? s.bag[+b.dataset.bag] : s.equip[b.dataset.eq]; if (it === selected.it) b.classList.add('sel'); });
-  m.querySelectorAll('[data-pick]').forEach((b) => (b.onchange = () => { (s.pick ||= {})[b.dataset.pick] = b.checked; dropArm = false; save(); openInventory(); }));
+  m.querySelectorAll('[data-pick]').forEach((b) => (b.onchange = () => { (s.pick ||= {})[b.dataset.pick] = b.checked; try { localStorage.setItem('asheron-pick', JSON.stringify(s.pick)); } catch (e) { /* нет */ } dropArm = false; save(); openInventory(); }));
   const da = $('#dropall', m);
   if (da) da.onclick = () => {
     if (!dropArm) { dropArm = true; openInventory(); setTimeout(() => { if (dropArm) { dropArm = false; if (modal === 'inv') openInventory(); } }, 4000); return; }
