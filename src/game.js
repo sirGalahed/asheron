@@ -33,7 +33,7 @@ export class GameScene extends Phaser.Scene {
     const art = ART();
     Object.keys(art).forEach((k) => { if ((!k.startsWith('it_') || /^it_[a-z]+$/.test(k)) && !k.startsWith('ico_') && !k.startsWith('ui_')) this.load.image(k, art[k]); });
     // фоны подземелий — отдельными файлами
-    [1, 2, 3, 4].forEach((i) => this.load.image(`dng_${i}`, `img/dng_${i}.jpg`));
+    [0, 1, 2, 3, 4].forEach((i) => this.load.image(`dng_${i}`, `img/dng_${i}.jpg`));
     this.load.on('progress', (p) => window.__loadProg?.(p));
   }
 
