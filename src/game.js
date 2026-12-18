@@ -1060,7 +1060,7 @@ export class GameScene extends Phaser.Scene {
     e.hp -= dmg;
     if (!o.quiet) e.rig.flash(o.freeze ? 0x9fe0ff : 0xffffff);
     if (o.crit && Math.random() < 0.35) heroVoice('joy', H.s.cls);
-    if (o.knock && !e.def.boss) e.x += o.knock;
+    if (o.knock && !e.def.boss && !e.def.champ) e.x += o.knock; // боссы и вожаки не отбрасываются
     if (o.stun) e.stun = Math.max(e.stun, o.stun);
     if (o.slow) { e.slow = Math.max(e.slow, o.slow); e.slowT = 3; }
     if (o.bleed) e.dots.push({ dps: o.bleed, t: 3, col: '#c03030' });

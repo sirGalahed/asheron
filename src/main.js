@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import { VIEW_H, AREAS } from './world.js';
-import { H, newHero, save, loadChar, newCharId, bus } from './state.js';
+import { H, newHero, save, loadChar, newCharId, bus, stats, skillStats } from './state.js';
 import { showMenu } from './menu.js';
 import { GameScene, G } from './game.js';
 import { initUI } from './ui.js';
@@ -36,7 +36,7 @@ function start() {
   });
   window.__game = game;
   window.__H = H; window.__bus = bus;
-  window.__AREAS = AREAS;
+  window.__AREAS = AREAS; window.__stats = stats; window.__sk = skillStats;
   window.__mk = (l, r, slot) => makeItem(l, r, slot || null, { id: H.s.cls, ...CLASSES[H.s.cls] });
 }
 
