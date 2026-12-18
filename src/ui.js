@@ -17,7 +17,6 @@ const esc = (v) => String(v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&
 let modal = null, pendingLevelUps = 0, selected = null, slotPick = null;
 let shopTab = 'buy';
 let sellKeep = { 3: true, 4: true, 5: true }; // какие грейды не продавать «всем»
-let dropKeep = { 3: true, 4: true, 5: true }; // какие грейды не выбрасывать «всем»
 let dropArm = false;
 
 export function initUI() {
@@ -317,7 +316,7 @@ let invPortrait = null, lastTap = null;
 const pickOn = (r) => H.s.pick?.[r] !== false; // по умолчанию подбирается всё
 export function openInventory() {
   const s = H.s, st = stats();
-  const droppable = s.bag.filter((it) => !dropKeep[it.rarity]);
+  const droppable = s.bag.filter((it) => !pickOn(it.rarity)); // снятые фильтры: выбросить и не подбирать
   const hasShield = CLASSES[s.cls].shield;
   const slot = (sl) => `<div class="eq e-${sl}"><label>${SLOT_NAMES[sl]}</label>${s.equip[sl] ? cell(s.equip[sl], `data-eq="${sl}"`) : '<div class="cell empty"></div>'}</div>`;
   const html = `
@@ -332,8 +331,7 @@ export function openInventory() {
         </div>
       </div>
       <div class="bagbox"><div class="bagh">Сумка <small>${s.bag.length}/${BAG_SIZE} · двойное нажатие — надеть или снять</small></div>
-        <div class="sellbar bagflt"><span>Подбирать:</span>${RARITY.map((R) => `<label class="chip" style="--c:${R.color}"><input type="checkbox" data-pick="${R.id}" ${pickOn(R.id) ? 'checked' : ''}>${R.name}</label>`).join('')}</div>
-        <div class="sellbar bagflt"><span>Не выбрасывать «всё»:</span>${RARITY.map((R) => `<label class="chip" style="--c:${R.color}"><input type="checkbox" data-dkeep="${R.id}" ${dropKeep[R.id] ? 'checked' : ''}>${R.name}</label>`).join('')}
+        <div class="sellbar bagflt">${RARITY.map((R) => `<label class="chip" style="--c:${R.color}" title="Отмечено — вещи этой редкости подбираются и не выбрасываются"><input type="checkbox" data-pick="${R.id}" ${pickOn(R.id) ? 'checked' : ''}>${R.name}</label>`).join('')}
           <button id="dropall" class="ghost danger" ${droppable.length ? '' : 'disabled'}>${dropArm ? `Точно выбросить ${droppable.length} шт.?` : `Выбросить всё · ${droppable.length} шт.`}</button></div><div class="bag">${Array.from({ length: BAG_SIZE }, (_, i) => cell(s.bag[i], `data-bag="${i}"`)).join('')}</div></div>
       <div id="detail">${selected ? detailHtml() : '<p class="hint">Нажмите на предмет, чтобы увидеть свойства. Двойное нажатие надевает вещь из сумки или снимает надетую.</p>'}</div>
     </div>`;
@@ -362,8 +360,7 @@ export function openInventory() {
   m.querySelectorAll('[data-bag]').forEach((b) => (b.onclick = () => pickCell(b, { it: s.bag[+b.dataset.bag], where: 'bag' })));
   m.querySelectorAll('[data-eq]').forEach((b) => (b.onclick = () => pickCell(b, { it: s.equip[b.dataset.eq], where: 'eq' })));
   if (selected) m.querySelectorAll('[data-bag],[data-eq]').forEach((b) => { const it = b.dataset.bag ? s.bag[+b.dataset.bag] : s.equip[b.dataset.eq]; if (it === selected.it) b.classList.add('sel'); });
-  m.querySelectorAll('[data-pick]').forEach((b) => (b.onchange = () => { (s.pick ||= {})[b.dataset.pick] = b.checked; save(); openInventory(); }));
-  m.querySelectorAll('[data-dkeep]').forEach((b) => (b.onchange = () => { dropKeep[b.dataset.dkeep] = b.checked; dropArm = false; openInventory(); }));
+  m.querySelectorAll('[data-pick]').forEach((b) => (b.onchange = () => { (s.pick ||= {})[b.dataset.pick] = b.checked; dropArm = false; save(); openInventory(); }));
   const da = $('#dropall', m);
   if (da) da.onclick = () => {
     if (!dropArm) { dropArm = true; openInventory(); setTimeout(() => { if (dropArm) { dropArm = false; if (modal === 'inv') openInventory(); } }, 4000); return; }
