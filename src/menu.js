@@ -20,6 +20,7 @@ const img = (c) => `img/cls_${c}.jpg`;
 
 import { audioInit, setMusic } from './audio.js';
 export function showMenu(root, { onPlay, onCreate }) {
+  root.__redraw = () => draw();
   // музыка главного меню — с первого касания (браузер не даёт звук раньше)
   const startMusic = () => { audioInit(); setMusic({ menu: true }); };
   root.addEventListener('pointerdown', startMusic, { once: true });
@@ -85,4 +86,25 @@ export function showMenu(root, { onPlay, onCreate }) {
     root.querySelector('#c-go').onclick = () => onCreate(cur, cleanName(name) || randomName(cur));
   };
   draw();
+}
+
+// Выбор кампании — после выбора или создания героя
+export function showCampaigns(root, hero, camps, { onPick, onBack }) {
+  const prog = (id) => {
+    const st = (hero.camp || 1) === id ? hero : hero.camps?.[id];
+    if (!st) return 'Не начата';
+    const b = (st.bosses || []).length;
+    return `Боссов повержено: ${b}/5${st.diff ? ` · ${esc(diffName(st.diff))}` : ''}`;
+  };
+  root.innerHTML = `
+    <div class="menu camps"><div class="mlogo"><h1>Ашерон</h1><p>${esc(hero.name || '')}: выберите путь</p></div>
+      <div class="campgrid">${camps.map((c) => `
+        <button class="camp ${(hero.camp || 1) === c.id ? 'last' : ''}" data-camp="${c.id}">
+          <div class="cimg" style="background-image:url('${c.img}')"></div>
+          <div class="ctext"><h3>${esc(c.name)}</h3><p class="csub">${esc(c.sub)}</p>${c.story.map((t) => `<p class="cstory">${esc(t)}</p>`).join('')}<small>${prog(c.id)}</small></div>
+        </button>`).join('')}</div>
+      <button class="ghost" id="camp-back">← К героям</button>
+    </div>`;
+  root.querySelectorAll('[data-camp]').forEach((b) => (b.onclick = () => onPick(+b.dataset.camp)));
+  root.querySelector('#camp-back').onclick = onBack;
 }

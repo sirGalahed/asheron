@@ -1,7 +1,7 @@
 import Phaser from 'phaser';
-import { VIEW_H, AREAS } from './world.js';
-import { H, newHero, save, loadChar, newCharId, bus, stats, skillStats } from './state.js';
-import { showMenu } from './menu.js';
+import { VIEW_H, AREAS, SEG, CAMPAIGNS, setCampaign } from './world.js';
+import { H, newHero, save, loadChar, newCharId, bus, stats, skillStats, useCampaign } from './state.js';
+import { showMenu, showCampaigns } from './menu.js';
 import { GameScene, G } from './game.js';
 import { initUI } from './ui.js';
 import { audioInit, setMusic } from './audio.js';
@@ -48,9 +48,28 @@ new ResizeObserver(onResize).observe(stage);
 
 // ---------- главное меню: герои и создание нового ----------
 const title = document.getElementById('title');
+// после героя — выбор кампании; вторая кампания подгружает свой арт (art2.js)
+const pickCamp = (fresh) => showCampaigns(title, H.s, CAMPAIGNS, {
+  onBack: () => { H.s = null; H.cid = null; title.__redraw(); },
+  onPick: (n) => {
+    setCampaign(n);
+    const first = useCampaign(H.s, n, SEG) || fresh;
+    const go = () => { if (first) storyOnReady(n); begin(); };
+    if (n === 2 && !window.ASH_ART2) {
+      const sc = document.createElement('script'); sc.src = 'art2.js';
+      sc.onload = () => { Object.assign(window.ASH_ART, window.ASH_ART2 || {}); go(); };
+      sc.onerror = go; document.head.appendChild(sc);
+    } else go();
+  },
+});
+function storyOnReady(n) {
+  const c = CAMPAIGNS.find((x) => x.id === n);
+  let done = false;
+  bus.on('ready', () => { if (done) return; done = true; setTimeout(() => bus.emit('dialog', { name: c.name, lines: c.story, page: true }), 2600); });
+}
 showMenu(title, {
-  onPlay: (id) => { const st = loadChar(id); if (!st) return; H.cid = id; H.s = st; begin(); },
-  onCreate: (cls, name) => { H.cid = newCharId(); H.s = newHero(cls); H.s.name = name; begin(); },
+  onPlay: (id) => { const st = loadChar(id); if (!st) return; H.cid = id; H.s = st; pickCamp(false); },
+  onCreate: (cls, name) => { H.cid = newCharId(); H.s = newHero(cls); H.s.name = name; H.s.camp = 1; pickCamp(true); },
 });
 
 let uiReady = false;

@@ -1,12 +1,13 @@
 // Игровая сцена: широкая дорога (псевдо-3D), пять краёв, деревни, бой, лут, тайны.
 import Phaser from 'phaser';
-import { VIEW_H, GROUND_TOP, LANE_TOP, LANE_BOT, SEG, VILLAGE_W, BIOMES, MONSTERS, VILLAGE_NPCS, WORLD_LEN, ELDER, RUMORS, SECRETS, ENDING, villageX, villageLayout, biomeOf, inVillage, bossX, depthScale, AREAS, areaAt, diffName, LINKS, EXIT, BOSS_AT, wallX, roadLevel } from './world.js';
+import { VIEW_H, GROUND_TOP, LANE_TOP, LANE_BOT, SEG, VILLAGE_W, BIOMES, MONSTERS, VILLAGE_NPCS, WORLD_LEN, ELDER, RUMORS, SECRETS, ENDING, CAMP, villageX, villageLayout, biomeOf, inVillage, bossX, depthScale, AREAS, areaAt, diffName, LINKS, EXIT, BOSS_AT, wallX, roadLevel } from './world.js';
 import { CLASSES } from './classes.js';
 import { RARITY, makeItem, UNIQUES, rollRarity, EPOCH_BY_ID, SLOTS } from './items.js';
 import { buildTextures } from './tex.js';
 import { Rig, Puppet } from './rig.js';
 import { castSkill } from './skills.js';
 import { heroVoice, bossRoar } from './audio.js';
+import { BOSS_SPECIAL2 } from './camp2.js';
 import { fgTexture, FG_H } from './tex.js';
 import { Stacks, RES_CAP } from './buffs.js';
 import { sfx, castSound, setMusic } from './audio.js';
@@ -25,6 +26,7 @@ const BOSS_SPECIAL = {
   giant: [{ p: 'boulder', c: 0xd0d0d8, throw: true, sc: 0.6 }, { p: 'icicle', c: 0x80e0ff, sc: 0.85 }],
   emberlord: [{ p: 'lava', c: 0xff4a1a, throw: true, sc: 0.5 }, { p: 'pillar', c: 0xffd040, sc: 0.95 }],
   guardian: [{ p: 'spear', c: 0xb070ff, throw: true, sky: true, sc: 0.7 }, { p: 'bones', c: 0xf0e8d0, sc: 0.8 }],
+  ...BOSS_SPECIAL2,
 };
 export class GameScene extends Phaser.Scene {
   constructor() { super('game'); }
@@ -34,7 +36,7 @@ export class GameScene extends Phaser.Scene {
     const art = ART();
     Object.keys(art).forEach((k) => { if ((!k.startsWith('it_') || /^it_[a-z]+$/.test(k)) && !k.startsWith('ico_') && !k.startsWith('ui_')) this.load.image(k, art[k]); });
     // фоны подземелий — отдельными файлами
-    [0, 1, 2, 3, 4].forEach((i) => this.load.image(`dng_${i}`, `img/dng_${i}.jpg`));
+    [0, 1, 2, 3, 4].forEach((i) => this.load.image(`dng_${i}`, CAMP === 2 ? `img/c2/dng_${i}.jpg` : `img/dng_${i}.jpg`));
     this.load.on('progress', (p) => window.__loadProg?.(p));
   }
 
@@ -309,7 +311,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   // ---------- мультиплеер: отправка своего состояния и отрисовка чужих героев ----------
-  landKey() { return this.area ? this.area.id : 'm'; }
+  landKey() { return (CAMP === 2 ? 'c2:' : '') + (this.area ? this.area.id : 'm'); }
   netTick(dt) {
     const s = H.s, hero = this.hero;
     if (!hero) return;
@@ -586,7 +588,7 @@ export class GameScene extends Phaser.Scene {
     if (n.kind === 'waypoint') return bus.emit('waypoint', n);
     if (n.kind === 'elder') {
       const lines = [...ELDER[n.vi]];
-      if (n.vi === 0 && s.ended) lines.push('Свет над вратами горит. Это ты сделал? Тогда, может, и тебе пора домой.');
+      if (CAMP === 1 && n.vi === 0 && s.ended) lines.push('Свет над вратами горит. Это ты сделал? Тогда, может, и тебе пора домой.');
       return bus.emit('dialog', { name: n.name, lines });
     }
     if (n.kind === 'inn') {
@@ -634,7 +636,7 @@ export class GameScene extends Phaser.Scene {
     this.dropLoot(c.x, c.y, 'item', it);
     this.dropLoot(c.x + 30, c.y, 'gold', 40 + s.level * 12);
     this.refreshCaches();
-    bus.emit('dialog', { name: 'Тайник', lines: [`Под слоем земли — сундук. Внутри: ${it.name} и пожелтевший лист.`, c.sec.page], page: true });
+    bus.emit('dialog', { name: 'Тайник', lines: [CAMP === 2 ? `Под слоем песка — кувшин. Внутри: ${it.name} и глиняная табличка.` : `Под слоем земли — сундук. Внутри: ${it.name} и пожелтевший лист.`, c.sec.page], page: true });
     save();
   }
 
@@ -1124,7 +1126,7 @@ export class GameScene extends Phaser.Scene {
       (this.gates || []).filter((g) => g.bi === bi).forEach((g) => { this.tweens.add({ targets: g.img, scaleY: g.img.scaleY * 0.97, yoyo: true, duration: 160, repeat: 2, onComplete: () => { g.img.setTexture('p_gate_open'); if (g.img.y > LANE_TOP + 40) g.img.setDepth(LANE_TOP - 30); } }); this.floatText?.(g.img.x, g.img.y - 440, 'Ворота открыты!', '#ffe08a'); });
       bus.emit('boss', null);
       for (let i = 0; i < 4; i++) this.dropLoot(e.x - 60 + i * 40, e.y, 'item', makeItem(e.lvl + 1, i === 0 ? 5 : i === 1 ? 4 : Math.max(2, rollRarity(0.2)), null, C));
-      if (bi === BIOMES.length - 1 && !s.ended) { s.ended = true; this.time.delayedCall(1200, () => bus.emit('dialog', { name: 'Край дороги', lines: [...ENDING, ...(s.pages.length >= 5 ? ['Пять страниц записок складываются в одну. Теперь ты помнишь своё имя.'] : [])], page: true, then: () => { this.victoryShown = true; bus.emit('victory'); } })); }
+      if (bi === BIOMES.length - 1 && !s.ended) { s.ended = true; this.time.delayedCall(1200, () => bus.emit('dialog', { name: CAMP === 2 ? 'Небесная Обсерватория' : 'Край дороги', lines: [...ENDING, ...(s.pages.length >= 5 ? [CAMP === 2 ? 'Пять табличек звездочёта ложатся одна к другой. Под ногами впервые появляется твоя тень.' : 'Пять страниц записок складываются в одну. Теперь ты помнишь своё имя.'] : [])], page: true, then: () => { this.victoryShown = true; bus.emit('victory'); } })); }
       else bus.emit('toast', `${e.def.name} повержен! Путь к деревне ${BIOMES[bi + 1]?.village || ''} свободен.`);
       save();
     } else if (e.def.champ) {

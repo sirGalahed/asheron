@@ -44,6 +44,19 @@ export function newHero(clsId) {
   };
 }
 
+// Прогресс по миру — у каждой кампании свой; уровень, вещи и навыки — общие
+const WORLD_KEYS = ['x', 'y', 'bosses', 'visited', 'secrets', 'pages', 'rumorSeen', 'ended', 'shop', 'shopAt', 'diff', 'areas', 'seg', 'wv', 'tpBack'];
+export function useCampaign(s, n, seg) {
+  const cur = s.camp || 1;
+  if (cur === n) { s.camp = n; return false; }
+  s.camps ||= {};
+  s.camps[cur] = Object.fromEntries(WORLD_KEYS.map((k) => [k, s[k]]));
+  const saved = s.camps[n];
+  Object.assign(s, saved || { x: 900, y: 600, bosses: [], visited: [0], secrets: {}, pages: [], rumorSeen: {}, ended: false, shop: [], shopAt: -1, diff: 0, areas: {}, seg, wv: 3, tpBack: null });
+  s.camp = n;
+  return !saved; // true — кампания начинается впервые
+}
+
 export function xpNeed(l) { return Math.round(80 * Math.pow(l, 1.75)); } // медленнее, особенно на высоких уровнях
 
 // Свойства надетых вещей (кроме сломанных)

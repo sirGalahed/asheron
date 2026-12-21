@@ -1,3 +1,4 @@
+import { BIOMES2, AREA_NAMES2, MONSTERS2, NPC_NAMES2, ELDER2, RUMORS2, SECRETS2, ENDING2, STORY2, VICTORY2 } from './camp2.js';
 // Мир: пять деревень, пять краёв, враги, слухи, тайны.
 
 export const VIEW_H = 720;
@@ -60,6 +61,8 @@ export const BOSS_AT = [];     // { road, x } — где стоит босс к�
 export const wallX = (bi) => (bi + 1) * SEG - 800 - 250;  // завал на основной дороге
 const MIN_GAP = 1600;
 const biomeOf0 = (x) => Math.floor(x / SEG);
+function genAreas() {
+AREAS.length = 0; LINKS.length = 0; EXIT.length = 0; BOSS_AT.length = 0;
 BIOMES.forEach((B, bi) => {
   const r = seeded(97 + bi * 131);
   // в каждом крае есть подземелье-тупик (пещера, храм, гробница, кузня, собор) и две дороги
@@ -103,6 +106,8 @@ BIOMES.forEach((B, bi) => {
     for (let i = list.length - 1; i > 0; i--) if (list[i].x > hi) { list[i].x = hi; if (list[i].x - list[i - 1].x < MIN_GAP) list[i - 1].x = list[i].x - MIN_GAP; }
   }
 });
+}
+genAreas();
 export const roadLevel = (road) => (road === 'm' ? 0 : AREAS.find((a) => a.id === road)?.level ?? 0);
 export const areaAt = (x) => (x >= SUB_BASE ? AREAS[Math.min(AREAS.length - 1, Math.floor((x - SUB_BASE) / AREA_STEP))] : null);
 export const biomeOf = (x) => { const A = areaAt(x); if (A) return A.bi; return Math.max(0, Math.min(BIOMES.length - 1, Math.floor(x / SEG))); };
@@ -251,3 +256,26 @@ export const ENDING = [
   'Ты всё-таки пришёл, двенадцатый. Засов больше не нужен. Иди домой.',
   'Далеко на западе, над Ветлиным Бродом, впервые за тысячу лет загорается свет над вратами Ашерона.',
 ];
+
+// ---------- Кампании ----------
+export const CAMPAIGNS = [
+  { id: 1, name: 'Дорога Ашерона', sub: 'Пять краёв от врат вечного города до Последнего Огня', img: 'img/loading.jpg',
+    story: ['Вечный город Ашерон тысячу лет назад закрыл свои врата. Каждые двадцать лет они выпускают одного человека — без имени и памяти.', 'Твоя дорога ведёт на восток: через Ржавый лес, топи и горы, сквозь пепел — к Последнему Огню на краю мира.'] },
+  { id: 2, name: 'Пустынный рок', sub: 'Пять краёв империи Сет-Ахмар, где солнце в цепях', img: 'img/camp2.jpg', story: STORY2 },
+];
+export let CAMP = 1;
+export let VICTORY_TEXT = '';
+Object.assign(MONSTERS, MONSTERS2);
+const C1 = { biomes: BIOMES.map((b) => ({ ...b })), areaNames: JSON.parse(JSON.stringify(AREA_NAMES)), npc: VILLAGE_NPCS.map((n) => [...n.name]), elder: ELDER.map((x) => [...x]), rumors: RUMORS.map((x) => [...x]), secrets: [...SECRETS], ending: [...ENDING] };
+const fill = (arr, src) => { arr.length = 0; arr.push(...src); };
+// Выбор кампании — до запуска игровой сцены (смена кампании перезагружает страницу)
+export function setCampaign(n) {
+  CAMP = n === 2 ? 2 : 1;
+  const c2 = CAMP === 2;
+  fill(BIOMES, c2 ? BIOMES2.map((b) => ({ ...b })) : C1.biomes.map((b) => ({ ...b })));
+  const an = c2 ? AREA_NAMES2 : C1.areaNames; for (const k of Object.keys(AREA_NAMES)) AREA_NAMES[k] = [...an[k]];
+  VILLAGE_NPCS.forEach((n, i) => { n.name = c2 ? [...NPC_NAMES2[n.kind]] : [...C1.npc[i]]; });
+  fill(ELDER, c2 ? ELDER2 : C1.elder); fill(RUMORS, c2 ? RUMORS2 : C1.rumors); fill(SECRETS, c2 ? SECRETS2 : C1.secrets); fill(ENDING, c2 ? ENDING2 : C1.ending);
+  VICTORY_TEXT = c2 ? VICTORY2 : '';
+  genAreas();
+}

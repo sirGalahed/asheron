@@ -2,7 +2,7 @@ import { CLASS_BUFF } from './buffs.js';
 // DOM-интерфейс в духе Diablo.
 import { CLASSES, CLASS_IDS, MAX_RANK, MAX_EXT } from './classes.js';
 import { RARITY, SLOTS, SLOT_NAMES, AFFIX, UNIQUE_BY_ID, EPOCH_BY_ID, STYLES, STYLE_NAMES, itemPower } from './items.js';
-import { BIOMES, SECRETS, diffName } from './world.js';
+import { BIOMES, SECRETS, diffName, CAMP, VICTORY_TEXT } from './world.js';
 import { randomName, cleanName } from './names.js';
 import { perksFor } from './perks.js';
 import { NET, sendChat, player, savePlayer } from './net.js';
@@ -331,7 +331,7 @@ export function openInventory() {
         <div class="fig">${invPortrait ? `<img src="${invPortrait}" alt="Герой">` : ''}</div>
         <div class="st2">
           <span>❤ <b>${st.maxHp}</b></span><span>✦ <b>${st.maxMana}</b></span><span>⚔ <b>${st.min}–${st.max}</b></span><span>⛨ <b>${st.armor}</b></span><span>Сопр. <b>${Math.round(st.res * 100)}%</b></span><span>Крит <b>${Math.round(st.crit * 100)}%</b></span>${st.dmgMul > 1 ? `<span>Урон <b>+${Math.round((st.dmgMul - 1) * 100)}%</b></span>` : ''}${st.cdr ? `<span>Перезар. <b>−${Math.round(st.cdr * 100)}%</b></span>` : ''}
-          <span class="pages">Записки: ${s.pages.length}/${SECRETS.length}${s.pages.length ? ' · <button class="link" id="readp">читать</button>' : ''}</span>
+          <span class="pages">${CAMP === 2 ? 'Таблички' : 'Записки'}: ${s.pages.length}/${SECRETS.length}${s.pages.length ? ' · <button class="link" id="readp">читать</button>' : ''}</span>
         </div>
       </div>
       <div class="bagbox"><div class="bagh">Сумка <small>${s.bag.length}/${BAG_SIZE} · двойное нажатие — надеть или снять</small></div>
@@ -371,7 +371,7 @@ export function openInventory() {
     if (!dropArm) { dropArm = true; openInventory(); setTimeout(() => { if (dropArm) { dropArm = false; if (modal === 'inv') openInventory(); } }, 4000); return; }
     dropArm = false; const n = droppable.length; s.bag = s.bag.filter((it) => !droppable.includes(it)); selected = null; save(); bus.emit('bag'); toast(`Выброшено вещей: ${n}`); openInventory();
   };
-  const rp = $('#readp', m); if (rp) rp.onclick = () => openDialog({ name: 'Записки стража', lines: s.pages.map((id) => SECRETS.find((x) => x.id === id).page), page: true });
+  const rp = $('#readp', m); if (rp) rp.onclick = () => openDialog({ name: CAMP === 2 ? 'Таблички звездочёта' : 'Записки стража', lines: s.pages.map((id) => SECRETS.find((x) => x.id === id).page), page: true });
   wireDetail(m, openInventory);
 }
 function detailHtml() {
@@ -475,7 +475,7 @@ function openDialog({ name, lines, page, then }) {
   const draw = () => {
     const m = open('dialog', `
       <header><h2>${esc(name)}</h2><button data-close class="x" aria-label="Закрыть">✕</button></header>
-      <div class="line ${page && /Записки|страница/.test(lines[i]) ? 'parch' : ''}">${esc(lines[i]).split('\n').map((t) => `<p>${t}</p>`).join('')}</div>
+      <div class="line ${page && /Записки|страница|Табличка/.test(lines[i]) ? 'parch' : ''}">${esc(lines[i]).split('\n').map((t) => `<p>${t}</p>`).join('')}</div>
       <footer><span class="page">${i + 1} / ${lines.length}</span><button id="next">${i < lines.length - 1 ? 'Далее' : 'Закрыть'}</button></footer>`, 'dialog');
     $('#next', m).onclick = () => { if (i < lines.length - 1) { i++; draw(); } else { close(); then?.(); } };
   };
@@ -488,8 +488,8 @@ function showVictory() {
   const m = open('victory', `
     <h2>Путь пройден</h2>
     <div class="victory">
-      <p class="sub">Страж пал, и дорога Ашерона замкнулась кольцом. Вас вернёт в ${esc(BIOMES[0].village)}, где путь начнётся снова.</p>
-      <p>Сейчас сложность: <b>${esc(diffName(d))}</b>. На «${esc(diffName(d + 1))}» монстры в Ржавом лесу вчетверо крепче, чем были в Чёрном Пределе, и каждый новый край — ещё вдвое. Добыча богаче.</p>
+      <p class="sub">${CAMP === 2 ? esc(VICTORY_TEXT) : 'Страж пал, и дорога Ашерона замкнулась кольцом.'} Вас вернёт в ${esc(BIOMES[0].village)}, где путь начнётся снова.</p>
+      <p>Сейчас сложность: <b>${esc(diffName(d))}</b>. На «${esc(diffName(d + 1))}» монстры в ${esc(BIOMES[0].name)} вчетверо крепче, чем были в ${esc(BIOMES[4].name)}, и каждый новый край — ещё вдвое. Добыча богаче.</p>
       <p class="hint">Уровень, навыки, вещи и золото остаются с вами. Боссы, деревни и сундуки на путях открываются заново.</p>
     </div>
     <footer><button class="ghost" id="stay">Пройти снова: «${esc(diffName(d))}»</button><button id="harder">Сложность «${esc(diffName(d + 1))}»</button></footer>`, 'center');
