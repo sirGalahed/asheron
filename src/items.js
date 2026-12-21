@@ -118,6 +118,39 @@ export const UNIQUES = [
     eff: 'Зелья восстанавливают на 50% больше.', mod: () => {}, potion: 0.5 },
   { id: 'u_ash', cls: null, slot: 'gloves', name: 'Пепельные персты', aff: { dmg: 15 },
     eff: 'Каждый 5-й удар навыка поджигает цель.', mod: (id, s) => { s.burn = (s.burn || 0) + 0.1; } },
+  // Вещи краёв: падают только в своём крае (чаще всего — с его хозяина)
+  // Кампания 1
+  { id: 'b_forest1', biome: 'forest', slot: 'helm', name: 'Корона Курганного Короля', aff: { hp: 50, res: 6 }, eff: 'Найдена в курганах Ржавого леса. Мёртвые короли не любят делиться.', mod: () => {} },
+  { id: 'b_forest2', biome: 'forest', slot: 'boots', name: 'Сапоги из рыжей листвы', aff: { speed: 18, crit: 4 }, eff: 'Шаги не слышны даже по сухой листве.', mod: () => {} },
+  { id: 'b_forest3', biome: 'forest', slot: 'weapon', name: 'Сук Старого Дуба', aff: { dmg: 18, hp: 30 }, eff: 'Корни помнят каждого, кто поднимал на лес топор.', mod: () => {} },
+  { id: 'b_swamp1', biome: 'swamp', slot: 'chest', name: 'Чешуя Королевы Топей', aff: { hp: 60, res: 8 }, eff: 'Враги, бьющие героя, получают 10% урона в ответ.', mod: () => {}, thorns: 0.1 },
+  { id: 'b_swamp2', biome: 'swamp', slot: 'gloves', name: 'Перчатки утопленника', aff: { leech: 4, mana: 25 }, eff: 'Холодные и всегда мокрые.', mod: () => {} },
+  { id: 'b_swamp3', biome: 'swamp', slot: 'helm', name: 'Колокол из тумана', aff: { mreg: 4, cdr: 8 }, eff: 'Иногда в нём слышен звон колоколов Ашерона.', mod: () => {} },
+  { id: 'b_mountains1', biome: 'mountains', slot: 'shield', name: 'Плита перевала', aff: { armor: 35, hp: 40 }, eff: 'Вырублена из скалы, которой великан платил дань.', mod: () => {} },
+  { id: 'b_mountains2', biome: 'mountains', slot: 'gloves', name: 'Кулаки Камнереза', aff: { dmg: 16, armor: 12 }, eff: 'Гранит тоже трескается, если бить долго.', mod: () => {} },
+  { id: 'b_mountains3', biome: 'mountains', slot: 'chest', name: 'Шуба снежного тура', aff: { hp: 90, res: 5 }, eff: 'Ветер Хребта не проходит сквозь мех.', mod: () => {} },
+  { id: 'b_ash1', biome: 'ash', slot: 'weapon', name: 'Тлеющий клинок кузни', aff: { dmg: 26 }, eff: 'Каждый удар навыка может поджечь цель.', mod: (id, s) => { s.burn = (s.burn || 0) + 0.12; } },
+  { id: 'b_ash2', biome: 'ash', slot: 'boots', name: 'Поступь по углям', aff: { speed: 15, res: 8 }, eff: 'Подошвы давно расплавились и застыли заново.', mod: () => {} },
+  { id: 'b_ash3', biome: 'ash', slot: 'helm', name: 'Маска пепельного жреца', aff: { crit: 8, mana: 30 }, eff: 'Под маской нет лица — только жар.', mod: () => {} },
+  { id: 'b_edge1', biome: 'edge', slot: 'chest', name: 'Плащ Края Мира', aff: { hp: 70, cdr: 10 }, eff: 'Сшит из темноты, что лежит за последней дорогой.', mod: () => {} },
+  { id: 'b_edge2', biome: 'edge', slot: 'weapon', name: 'Осколок Пустоты', aff: { dmg: 30, crit: 5 }, eff: 'Режет не плоть, а то, что её держит.', mod: () => {} },
+  { id: 'b_edge3', biome: 'edge', slot: 'gloves', name: 'Руки Стража Врат', aff: { leech: 5, dmg: 12 }, eff: 'Зелья восстанавливают на 30% больше.', mod: () => {}, potion: 0.3 },
+  // Кампания 2
+  { id: 'b_oasis1', biome: 'oasis', slot: 'helm', name: 'Тюрбан Караван-шейха', aff: { mana: 30, mreg: 3 }, eff: 'Пахнет финиками и чужими деньгами.', mod: () => {} },
+  { id: 'b_oasis2', biome: 'oasis', slot: 'boots', name: 'Сандалии водоноса', aff: { speed: 20 }, eff: 'Зелья восстанавливают на 40% больше.', mod: () => {}, potion: 0.4 },
+  { id: 'b_oasis3', biome: 'oasis', slot: 'weapon', name: 'Ятаган Пальмовых садов', aff: { dmg: 20, speed: 6 }, eff: 'Им срезали финики, пока в сады не пришли скорпионы.', mod: () => {} },
+  { id: 'b_canyon1', biome: 'canyon', slot: 'chest', name: 'Панцирь Урга', aff: { hp: 70, armor: 15 }, eff: 'Враги, бьющие героя, получают 12% урона в ответ.', mod: () => {}, thorns: 0.12 },
+  { id: 'b_canyon2', biome: 'canyon', slot: 'gloves', name: 'Пращевые перчатки', aff: { crit: 8, dmg: 10 }, eff: 'Ладонь помнит вес каждого камня.', mod: () => {} },
+  { id: 'b_canyon3', biome: 'canyon', slot: 'shield', name: 'Щит из красного камня', aff: { armor: 30, res: 6 }, eff: 'Выточен из стены каньона.', mod: () => {} },
+  { id: 'b_buried1', biome: 'buried', slot: 'helm', name: 'Маска Нефрет', aff: { hp: 40, cdr: 10 }, eff: 'Золото не тускнеет. Взгляд тоже.', mod: () => {} },
+  { id: 'b_buried2', biome: 'buried', slot: 'chest', name: 'Пелены бальзамировщика', aff: { hp: 50, leech: 4 }, eff: 'Пропитаны смолой, что не даёт телу умереть до конца.', mod: () => {} },
+  { id: 'b_buried3', biome: 'buried', slot: 'weapon', name: 'Скарабей-хопеш', aff: { dmg: 24, crit: 4 }, eff: 'Изогнут, как жук, и так же живуч.', mod: () => {} },
+  { id: 'b_glass1', biome: 'glass', slot: 'weapon', name: 'Стеклянный клинок Иблара', aff: { dmg: 28, crit: 6 }, eff: 'Звенит, когда рядом враг.', mod: () => {} },
+  { id: 'b_glass2', biome: 'glass', slot: 'boots', name: 'Поступь Ветров', aff: { speed: 25, res: 4 }, eff: 'Песок под ногами застывает зеркалом.', mod: () => {} },
+  { id: 'b_glass3', biome: 'glass', slot: 'gloves', name: 'Перчатки стеклодува', aff: { dmg: 14, mana: 30 }, eff: 'Каждый удар навыка может поджечь цель.', mod: (id, s) => { s.burn = (s.burn || 0) + 0.1; } },
+  { id: 'b_sunnecro1', biome: 'sunnecro', slot: 'chest', name: 'Облачение Сет-Ахмара', aff: { hp: 80, cdr: 8 }, eff: 'Солнце, нашитое на ткань, всё ещё греет.', mod: () => {} },
+  { id: 'b_sunnecro2', biome: 'sunnecro', slot: 'helm', name: 'Венец Полуденного Бога', aff: { crit: 7, hp: 40 }, eff: 'Тень того, кто его носит, исчезает в полдень.', mod: () => {} },
+  { id: 'b_sunnecro3', biome: 'sunnecro', slot: 'shield', name: 'Солнечный диск', aff: { armor: 34, res: 8 }, eff: 'Враги, бьющие героя, получают 10% урона в ответ.', mod: () => {}, thorns: 0.1 },
 ];
 // Эпохальные вещи (падают с боссов): сами вызывают дополнительные атаки и эффекты.
 // trig: every — раз в N секунд; hurt — когда героя ранят; cast — при применении навыка; kill — при убийстве; low — при низком здоровье
@@ -134,6 +167,9 @@ export const EPOCHS = [
   { id: 'e_aegis', slot: 'shield', name: 'Эгида Первого Стража', trig: 'every', cd: 12, eff: 'Каждые 12 с золотой щит поглощает урон, равный 25% здоровья.' },
 ];
 export const EPOCH_BY_ID = Object.fromEntries(EPOCHS.map((e) => [e.id, e]));
+// край, где сейчас падает добыча (id биома): вещи краёв падают только там
+let lootBiome = null;
+export const setLootBiome = (id) => (lootBiome = id);
 export const UNIQUE_BY_ID = Object.fromEntries(UNIQUES.map((u) => [u.id, u]));
 
 let uid = 1;
@@ -155,8 +191,12 @@ export function rollRarity(bonus = 0) {
 export function makeItem(ilvl, rarity, slot, cls) {
   if (rarity === undefined || rarity === null) rarity = rollRarity();
   if (rarity === 4) {
-    const pool = UNIQUES.filter((u) => (!u.cls || u.cls === cls.id) && (!slot || u.slot === slot));
-    if (pool.length) return makeUnique(pick(pool), ilvl, cls);
+    const ok = (u) => (!u.cls || u.cls === cls.id) && (!slot || u.slot === slot) && (u.slot !== 'shield' || cls.shield);
+    const land = UNIQUES.filter((u) => u.biome && u.biome === lootBiome && ok(u));
+    const pool = UNIQUES.filter((u) => !u.biome && ok(u));
+    // в каждом крае половина уникальных — вещи этого края
+    const from = land.length && (Math.random() < 0.5 || !pool.length) ? land : pool;
+    if (from.length) return makeUnique(pick(from), ilvl, cls);
     rarity = 3;
   }
   const slots = cls.shield ? ['weapon', 'shield', 'helm', 'chest', 'gloves', 'boots'] : ['weapon', 'helm', 'chest', 'gloves', 'boots'];

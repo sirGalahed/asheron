@@ -15,8 +15,13 @@ let game = null;
 
 // Размер холста: высота мира всегда 720, ширина — по пропорциям экрана.
 function layout() {
-  const portrait = innerHeight > innerWidth * 1.05;
-  document.body.classList.toggle('portrait', portrait);
+  // размеры окна после поворота на мобильных обновляются с задержкой — сверяемся с несколькими источниками
+  const vv = window.visualViewport, W = vv?.width || innerWidth, Hh = vv?.height || innerHeight;
+  const mq = window.matchMedia?.('(orientation: portrait)');
+  const portrait = mq && Math.abs(W - Hh) < 40 ? mq.matches : Hh > W * 1.05;
+  // при открытой клавиатуре (чат) высота окна сжимается — ориентацию тогда не трогаем
+  const typing = /INPUT|TEXTAREA/.test(document.activeElement?.tagName || '');
+  if (!typing) document.body.classList.toggle('portrait', portrait);
   const r = stage.getBoundingClientRect();
   const w = Math.max(320, Math.round((VIEW_H * r.width) / Math.max(1, r.height)));
   if (game) game.scale.setGameSize(Math.min(w, 2400), VIEW_H);
@@ -43,19 +48,30 @@ function start() {
 let rt = 0;
 const onResize = () => { cancelAnimationFrame(rt); rt = requestAnimationFrame(() => { layout(); game?.scale.refresh(); }); };
 addEventListener('resize', onResize);
-addEventListener('orientationchange', () => setTimeout(onResize, 120));
+// после поворота перепроверяем несколько раз: браузер может отдать старые размеры
+const settle = () => [60, 250, 600, 1200, 2000].forEach((ms) => setTimeout(onResize, ms));
+addEventListener('orientationchange', settle);
+screen.orientation?.addEventListener?.('change', settle);
+window.visualViewport?.addEventListener('resize', onResize);
+window.matchMedia?.('(orientation: portrait)').addEventListener?.('change', settle);
+addEventListener('pageshow', settle);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) settle(); });
 new ResizeObserver(onResize).observe(stage);
 
 // ---------- главное меню: герои и создание нового ----------
 const title = document.getElementById('title');
 // после героя — выбор кампании; вторая кампания подгружает свой арт (art2.js)
+let picking = false, begun = false;
 const pickCamp = (fresh) => showCampaigns(title, H.s, CAMPAIGNS, {
   onBack: () => { H.s = null; H.cid = null; title.__redraw(); },
   onPick: (n) => {
+    // защита от повторного нажатия, пока грузится арт: иначе запускались две игры сразу
+    if (picking) return; picking = true;
     setCampaign(n);
     const first = useCampaign(H.s, n, SEG) || fresh;
     const go = () => { if (first) storyOnReady(n); begin(); };
     if (n === 2 && !window.ASH_ART2) {
+      showLoading();
       const sc = document.createElement('script'); sc.src = 'art2.js';
       sc.onload = () => { Object.assign(window.ASH_ART, window.ASH_ART2 || {}); go(); };
       sc.onerror = go; document.head.appendChild(sc);
@@ -82,6 +98,7 @@ function showLoading() {
     document.body.appendChild(el);
   }
   const tips = ['Зелья пьются сами, когда здоровья мало.', 'Сундук в конце подземелья — с телепортом домой.', 'Круг на земле — знак удара босса. Уходите из круга!', 'Ворота края откроются, когда падёт его хозяин.', 'Перк выбирается последним очком навыка — второй перк закроется.', 'Каждый новый край вдвое опаснее прежнего.'];
+  if (el.dataset.on) return; el.dataset.on = '1';
   el.querySelector('.ld-tip').textContent = tips[Math.floor(Math.random() * tips.length)];
   el.classList.remove('done'); el.hidden = false;
   let shown = 0, target = 0.05; const t0 = performance.now();
@@ -101,6 +118,7 @@ function showLoading() {
 }
 
 function begin() {
+  if (begun) return; begun = true;
   audioInit(); setMusic({ menu: true });
   showLoading();
   title.hidden = true;

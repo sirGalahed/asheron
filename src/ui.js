@@ -2,7 +2,7 @@ import { CLASS_BUFF } from './buffs.js';
 // DOM-интерфейс в духе Diablo.
 import { CLASSES, CLASS_IDS, MAX_RANK, MAX_EXT } from './classes.js';
 import { RARITY, SLOTS, SLOT_NAMES, AFFIX, UNIQUE_BY_ID, EPOCH_BY_ID, STYLES, STYLE_NAMES, itemPower } from './items.js';
-import { BIOMES, SECRETS, diffName, CAMP, VICTORY_TEXT } from './world.js';
+import { BIOMES, SECRETS, diffName, DIFFS, MAX_DIFF, CAMP, VICTORY_TEXT } from './world.js';
 import { randomName, cleanName } from './names.js';
 import { perksFor } from './perks.js';
 import { NET, sendChat, player, savePlayer } from './net.js';
@@ -78,6 +78,7 @@ export function initUI() {
   bus.on('shop', () => { shopTab = 'buy'; selected = null; openShop(); });
   bus.on('smith', () => openSmith());
   bus.on('waypoint', () => openWaypoint());
+  bus.on('statue', () => openStatue());
   bus.on('toast', toast);
   bus.on('death', showDeath);
   bus.on('victory', showVictory);
@@ -288,9 +289,12 @@ function affixLines(it) {
   const E = it.epoch && EPOCH_BY_ID[it.epoch];
   if (E) out.push(`<p class="eeff">✦ ${esc(E.eff)}</p>`);
   const u = it.uid && UNIQUE_BY_ID[it.uid];
+  if (u?.biome) out.push(`<p class="ueff">⌂ Вещь края «${esc(landName(u.biome))}»</p>`);
   if (u) out.push(`<p class="ueff">★ ${esc(u.eff)}${u.cls && u.cls !== H.s.cls ? ` <i>(для класса ${CLASSES[u.cls].name})</i>` : ''}</p>`);
   return out.join('');
 }
+const LAND_NAMES = { forest: 'Ржавый лес', swamp: 'Гнилые топи', mountains: 'Сколотые горы', ash: 'Пепельные пустоши', edge: 'Чёрный Предел', oasis: 'Пальмовые сады', canyon: 'Красные каньоны', buried: 'Погребённый город', glass: 'Стеклянная пустыня', sunnecro: 'Некрополь Солнца' };
+const landName = (id) => LAND_NAMES[id] || id;
 function itemCard(it, actions = '') {
   const R = RARITY[it.rarity], broken = it.dur <= 0;
   return `<div class="card r${it.rarity}">
@@ -469,6 +473,21 @@ function openWaypoint() {
   m.querySelectorAll('[data-wp]').forEach((b) => (b.onclick = () => { forceClose(); G.scene.travel(+b.dataset.wp); }));
 }
 
+// ---------- статуя Судии: сложность ----------
+function openStatue() {
+  const s = H.s, cur = s.diff || 0, top = Math.max(s.maxDiff || 0, cur);
+  const m = open('wp', `
+    <header><h2>Статуя Судии</h2><button data-close class="x" aria-label="Закрыть">✕</button></header>
+    <p class="sub">Каменный судия держит весы. Положите ладонь на чашу — и мир станет таким, каким вы его выдержите.</p>
+    <div class="wps">${DIFFS.map((n, i) => {
+      const open = i <= top, p = s.dprog?.[i];
+      const info = i === cur ? 'Сейчас' : !open ? 'Откроется, когда пройдёте путь на прошлой сложности' : p ? `Боссов повержено: ${p.bosses.length}/5` : 'Путь с начала';
+      return `<button class="wp ${i === cur ? 'on' : ''}" data-d="${i}" ${open && i !== cur ? '' : 'disabled'}><b>${esc(n)}</b><small>${info}</small></button>`;
+    }).join('')}</div>
+    <p class="hint">Уровень, вещи и навыки остаются. Прогресс каждой сложности хранится отдельно. Сложность общая для всех кампаний героя.</p>`);
+  m.querySelectorAll('[data-d]').forEach((b) => (b.onclick = () => { forceClose(); G.scene.newCycle(+b.dataset.d); }));
+}
+
 // ---------- диалог / записки ----------
 function openDialog({ name, lines, page, then }) {
   let i = 0;
@@ -485,6 +504,8 @@ function openDialog({ name, lines, page, then }) {
 // ---------- путь пройден: выбор сложности ----------
 function showVictory() {
   const d = H.s.diff || 0;
+  H.s.maxDiff = Math.max(H.s.maxDiff || 0, Math.min(MAX_DIFF, d + 1));
+  const last = d >= MAX_DIFF;
   const m = open('victory', `
     <h2>Путь пройден</h2>
     <div class="victory">
@@ -492,9 +513,9 @@ function showVictory() {
       <p>Сейчас сложность: <b>${esc(diffName(d))}</b>. На «${esc(diffName(d + 1))}» монстры в ${esc(BIOMES[0].name)} вчетверо крепче, чем были в ${esc(BIOMES[4].name)}, и каждый новый край — ещё вдвое. Добыча богаче.</p>
       <p class="hint">Уровень, навыки, вещи и золото остаются с вами. Боссы, деревни и сундуки на путях открываются заново.</p>
     </div>
-    <footer><button class="ghost" id="stay">Пройти снова: «${esc(diffName(d))}»</button><button id="harder">Сложность «${esc(diffName(d + 1))}»</button></footer>`, 'center');
+    <footer><button class="ghost" id="stay">Пройти снова: «${esc(diffName(d))}»</button>${last ? '' : `<button id="harder">Сложность «${esc(diffName(d + 1))}»</button>`}</footer>`, 'center');
   $('#stay', m).onclick = () => { forceClose(); G.scene.newCycle(false); };
-  $('#harder', m).onclick = () => { forceClose(); G.scene.newCycle(true); };
+  if (!last) $('#harder', m).onclick = () => { forceClose(); G.scene.newCycle(true); };
 }
 
 // ---------- чат: общий и земли ----------

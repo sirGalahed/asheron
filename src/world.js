@@ -117,6 +117,7 @@ export const bossX = (i) => (i + 1) * SEG - 800;
 // Повадки: coward — мелочь отбегает после удара и когда ранена; pounce — напрыгивает издалека;
 // knock — тяжёлый удар может сбить героя с ног.
 export const DIFFS = ['Обычная', 'Кошмар', 'Ад', 'Ад II', 'Ад III', 'Ад IV', 'Ад V'];
+export const MAX_DIFF = DIFFS.length - 1;
 export const diffName = (d) => DIFFS[Math.min(d, DIFFS.length - 1)] + (d >= DIFFS.length ? ` +${d - DIFFS.length + 1}` : '');
 // Монстры. look — запасной облик-кукла до прихода арта; art — ключ спрайта из Qwen.
 export const MONSTERS = {

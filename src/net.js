@@ -105,7 +105,9 @@ async function viaRoom() {
   return true;
 }
 
+let started = false;
 export async function netStart() {
+  if (started) return; started = true;
   const q = new URLSearchParams(location.search).get('ws');
   const own = window.ASH_SERVER; // сервер, отдавший страницу, подставляет свой адрес
   if (q || own) return viaWs(q || own);

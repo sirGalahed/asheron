@@ -515,6 +515,13 @@ function buildingTextures(scene) {
     c.beginPath(); c.moveTo(30, 226); c.lineTo(38, 30); c.lineTo(60, 6); c.lineTo(82, 30); c.lineTo(90, 226); c.closePath(); fs(c, grad(c, 30, 0, 90, 0, '#8a8a94', '#4a4a56'));
     c.strokeStyle = '#7ad0ff'; c.lineWidth = 3; c.beginPath(); c.moveTo(60, 50); c.lineTo(60, 180); c.moveTo(46, 80); c.lineTo(74, 110); c.moveTo(74, 80); c.lineTo(46, 110); c.stroke();
   });
+  mk(scene, 'b_statue', 160, 330, (c) => {
+    rr(c, 20, 270, 120, 58, 6); fs(c, grad(c, 0, 270, 0, 330, '#7a7468', '#3e3a34'));
+    c.beginPath(); c.moveTo(52, 272); c.lineTo(58, 120); c.lineTo(80, 96); c.lineTo(102, 120); c.lineTo(108, 272); c.closePath(); fs(c, grad(c, 40, 0, 120, 0, '#9a9488', '#4e4a44'));
+    c.beginPath(); c.arc(80, 76, 24, 0, 7); fs(c, '#8a8478');
+    c.strokeStyle = '#6e685e'; c.lineWidth = 8; c.beginPath(); c.moveTo(80, 100); c.lineTo(80, 20); c.stroke();
+    c.fillStyle = 'rgba(255,90,40,0.7)'; c.beginPath(); c.arc(80, 18, 9, 0, 7); c.fill();
+  });
   mk(scene, 'b_cache', 90, 70, (c) => {
     rr(c, 6, 22, 78, 44, 6); fs(c, grad(c, 0, 22, 0, 66, '#8a5a2a', '#4a2e14')); rr(c, 6, 10, 78, 20, 8); fs(c, '#6a4220');
     c.fillStyle = '#ffd23a'; c.fillRect(38, 26, 14, 14);

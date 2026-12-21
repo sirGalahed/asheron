@@ -45,14 +45,17 @@ export function newHero(clsId) {
 }
 
 // Прогресс по миру — у каждой кампании свой; уровень, вещи и навыки — общие
-const WORLD_KEYS = ['x', 'y', 'bosses', 'visited', 'secrets', 'pages', 'rumorSeen', 'ended', 'shop', 'shopAt', 'diff', 'areas', 'seg', 'wv', 'tpBack'];
+const WORLD_KEYS = ['x', 'y', 'bosses', 'visited', 'secrets', 'pages', 'rumorSeen', 'ended', 'shop', 'shopAt', 'areas', 'dprog', 'seg', 'wv', 'tpBack'];
 export function useCampaign(s, n, seg) {
   const cur = s.camp || 1;
   if (cur === n) { s.camp = n; return false; }
   s.camps ||= {};
   s.camps[cur] = Object.fromEntries(WORLD_KEYS.map((k) => [k, s[k]]));
   const saved = s.camps[n];
-  Object.assign(s, saved || { x: 900, y: 600, bosses: [], visited: [0], secrets: {}, pages: [], rumorSeen: {}, ended: false, shop: [], shopAt: -1, diff: 0, areas: {}, seg, wv: 3, tpBack: null });
+  // сложность общая для героя: при входе в кампанию — та, что выбрана сейчас
+  s.maxDiff = Math.max(s.maxDiff || 0, s.diff || 0, ...Object.values(s.camps).map((c) => c.diff || 0));
+  if (saved) delete saved.diff;
+  Object.assign(s, saved || { x: 900, y: 600, bosses: [], visited: [0], secrets: {}, pages: [], rumorSeen: {}, ended: false, shop: [], shopAt: -1, areas: {}, dprog: {}, seg, wv: 3, tpBack: null });
   s.camp = n;
   return !saved; // true — кампания начинается впервые
 }
