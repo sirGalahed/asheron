@@ -12,21 +12,21 @@ export function castSkill(g, id, ss, def) {
   const C = col(def.color);
   switch (def.type) {
     case 'melee': {
-      const t = g.nearest(ss.range, (e) => Math.abs(e.y - hy) < 70); if (!t) return false;
+      const t = g.nearest(ss.range, (e) => !e.aloft && Math.abs(e.y - hy) < 70); if (!t) return false;
       const dir = face(t); hero.play('slash', 0.42); g.castLock = 0.3;
       g.time.delayedCall(170, () => {
         g.slashFx(hero.x, g.hy, dir, def.color, 1);
-        const others = g.enemies.filter((e) => e !== t && e.hp > 0 && ell(e, hero.x + dir * 60, g.hy) < ss.range + 30).slice(0, ss.extra || 0);
+        const others = g.enemies.filter((e) => e !== t && e.hp > 0 && !e.aloft && ell(e, hero.x + dir * 60, g.hy) < ss.range + 30).slice(0, ss.extra || 0);
         [t, ...others].forEach((e) => { const r = g.roll(ss.mult, ss); g.hitEnemy(e, r.d, { crit: r.crit, knock: (ss.knock || 14) * dir, bleed: ss.bleed ? r.d * ss.bleed : 0, stun: ss.stun, leech: ss.leech, burn: ss.burn ? r.d * ss.burn : 0 }); });
         g.wear('weapon', 0.06);
       });
       return true;
     }
     case 'zeal': {
-      const t = g.nearest(ss.range, (e) => Math.abs(e.y - hy) < 70); if (!t) return false;
+      const t = g.nearest(ss.range, (e) => !e.aloft && Math.abs(e.y - hy) < 70); if (!t) return false;
       face(t); g.castLock = 0.13 * ss.hits + 0.1;
       for (let i = 0; i < ss.hits; i++) g.time.delayedCall(i * 130, () => {
-        const tt = t.hp > 0 ? t : g.nearest(ss.range); if (!tt) return;
+        const tt = t.hp > 0 ? t : g.nearest(ss.range, (e) => !e.aloft); if (!tt) return;
         const d = face(tt); hero.play(i % 2 ? 'stab' : 'slash', 0.16);
         const last = i === ss.hits - 1;
         const r = g.roll(ss.mult * (last ? ss.finisher : 1) * (ss.undead && tt.def.undead ? 2 : 1), ss);
@@ -37,14 +37,14 @@ export function castSkill(g, id, ss, def) {
       return true;
     }
     case 'spin': {
-      if (!g.nearest(ss.range)) return false;
+      if (!g.nearest(ss.range, (e) => !e.aloft)) return false;
       const dur = 0.2 * ss.hits + 0.1; hero.play('spin', dur); hero.action.turns = ss.hits; g.castLock = dur;
       const ring = g.add.image(hx, hy - 90, 'fx_glow').setTint(C).setBlendMode('ADD').setDepth(hy + 2).setAlpha(0.5).setScale(ss.range / 32, ss.range / 80);
       g.tweens.add({ targets: ring, alpha: 0, duration: dur * 1000, onComplete: () => ring.destroy() });
       for (let i = 0; i < ss.hits; i++) g.time.delayedCall(i * 200 + 80, () => {
         ring.setPosition(hero.x, g.hy - 90);
         g.enemies.forEach((e) => {
-          if (e.hp <= 0 || ell(e, hero.x, g.hy) > ss.range) return;
+          if (e.hp <= 0 || e.aloft || ell(e, hero.x, g.hy) > ss.range) return;
           const r = g.roll(ss.mult, ss); g.hitEnemy(e, r.d, { crit: r.crit, knock: ss.pull ? -16 * ss.pull * Math.sign(e.x - hero.x) : 10 * Math.sign(e.x - hero.x) });
           if (ss.pull) e.y += (g.hy - e.y) * 0.25;
         });
@@ -69,7 +69,7 @@ export function castSkill(g, id, ss, def) {
       return true;
     }
     case 'wave': {
-      const t = g.nearest(ss.range); if (!t) return false;
+      const t = g.nearest(ss.range, (e) => !e.aloft); if (!t) return false;
       const dir = face(t); hero.play('slam', 0.6); g.castLock = 0.55;
       g.time.delayedCall(300, () => {
         g.cameras.main.shake(160, 0.006);
@@ -77,7 +77,7 @@ export function castSkill(g, id, ss, def) {
         const wave = g.add.image(x0, y0 + 10, 'fx_wave').setOrigin(0.5, 1).setDepth(y0 + 5).setBlendMode('ADD').setScale(dir * 1.2, 1.2);
         g.tweens.addCounter({ from: 0, to: 1, duration: 380, onUpdate: (tw) => {
           const x = x0 + dir * ss.range * tw.getValue(); wave.x = x;
-          g.enemies.forEach((e) => { if (e.hp > 0 && !hit.has(e) && Math.abs(e.x - x) < 55 && Math.abs(e.y - y0) < 90) { hit.add(e); const r = g.roll(ss.mult, ss); g.hitEnemy(e, r.d, { crit: r.crit, stun: ss.stun, knock: 10 * dir }); } });
+          g.enemies.forEach((e) => { if (e.hp > 0 && !e.aloft && !hit.has(e) && Math.abs(e.x - x) < 55 && Math.abs(e.y - y0) < 90) { hit.add(e); const r = g.roll(ss.mult, ss); g.hitEnemy(e, r.d, { crit: r.crit, stun: ss.stun, knock: 10 * dir }); } });
         }, onComplete: () => wave.destroy() });
         if (ss.burn) g.addZone(x0 + dir * ss.range / 2, y0, ss.range, 3, g.roll(ss.mult).d * ss.burn, 0xff6a20);
       });
@@ -89,7 +89,7 @@ export function castSkill(g, id, ss, def) {
       const blast = () => {
         g.ringFx(hero.x, g.hy, ss.tint || C, ss.range);
         g.enemies.forEach((e) => {
-          if (e.hp <= 0 || ell(e, hero.x, g.hy) > ss.range) return;
+          if (e.hp <= 0 || e.aloft || ell(e, hero.x, g.hy) > ss.range) return;
           const r = g.roll(ss.mult, ss);
           g.hitEnemy(e, r.d, { crit: r.crit, slow: ss.slow, stun: Math.max(ss.stun || 0, ss.freeze || 0), freeze: !!ss.freeze, knock: 12 * Math.sign(e.x - hero.x) });
         });

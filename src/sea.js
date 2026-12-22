@@ -17,7 +17,7 @@ export class Sea {
     this.mul = g.add.rectangle(0, 0, W * 2, Hh * 2, 0x4aa8d8).setOrigin(0).setScrollFactor(0).setDepth(5040).setBlendMode(Phaser.BlendModes.MULTIPLY).setAlpha(0);
     this.haze = g.add.image(0, 0, 'sea_haze').setOrigin(0).setScrollFactor(0).setDepth(5041).setDisplaySize(W * 2, Hh).setAlpha(0);
     // лучи света сверху (поверхность не видна)
-    this.rays = Array.from({ length: 6 }, (_, i) => g.add.image(0, -40, 'sea_ray').setOrigin(0.5, 0).setScrollFactor(0).setDepth(5042).setBlendMode(Phaser.BlendModes.ADD).setAlpha(0).setData('i', i));
+    this.rays = Array.from({ length: 5 }, (_, i) => g.add.image(0, -40, 'sea_ray').setOrigin(0.5, 0).setScrollFactor(0).setDepth(5042).setBlendMode(Phaser.BlendModes.ADD).setAlpha(0).setData('i', i));
     // пятна света от ряби на дне — в мировых координатах, плывут по земле
     this.spots = Array.from({ length: 16 }, () => g.add.image(0, 0, 'sea_caustic').setBlendMode(Phaser.BlendModes.ADD).setDepth(LANE_TOP - 5).setAlpha(0));
     this.spots.forEach((s, i) => { s.u = Math.random(); s.v = Math.random(); s.ph = Math.random() * 6; s.sp = rnd(14, 30) * (i % 2 ? 1 : -1); });
@@ -62,7 +62,7 @@ export class Sea {
     // лучи: медленно качаются
     this.rays.forEach((r, i) => {
       const x = (i + 0.5) / this.rays.length * W + Math.sin(this.t * 0.3 + i * 1.7) * 60;
-      r.setPosition(x, -40).setAngle(-12 + Math.sin(this.t * 0.2 + i) * 4).setAlpha(k * (0.10 + 0.06 * Math.sin(this.t * 0.7 + i * 2))).setScale(1 + (i % 3) * 0.3, 1.3);
+      r.setPosition(x, -60).setAngle(-14 + Math.sin(this.t * 0.2 + i) * 5).setAlpha(k * (0.38 + 0.12 * Math.sin(this.t * 0.5 + i * 2))).setScale(1.3 + (i % 3) * 0.35, 1.25);
     });
     // пятна ряби: дрейфуют по дороге, переливаются; ушедшие за край кадра переносятся на другую сторону
     this.spots.forEach((s) => {
@@ -130,10 +130,17 @@ function textures(g) {
     gr.addColorStop(0, 'rgba(120,220,255,0.55)'); gr.addColorStop(0.5, 'rgba(20,110,160,0.25)'); gr.addColorStop(1, 'rgba(0,30,60,0.45)');
     c.fillStyle = gr; c.fillRect(0, 0, w, h);
   });
-  mk(g, 'sea_ray', 160, 720, (c, w, h) => {
-    const gr = c.createLinearGradient(0, 0, 0, h);
-    gr.addColorStop(0, 'rgba(200,250,255,0.9)'); gr.addColorStop(1, 'rgba(200,250,255,0)');
-    c.fillStyle = gr; c.beginPath(); c.moveTo(w * 0.42, 0); c.lineTo(w * 0.58, 0); c.lineTo(w, h); c.lineTo(0, h); c.closePath(); c.fill();
+  // широкий рассеянный луч: мягкие края по ширине и затухание к низу
+  mk(g, 'sea_ray', 512, 720, (c, w, h) => {
+    c.filter = 'blur(28px)';
+    for (const [k, a] of [[1, 0.35], [0.6, 0.35], [0.3, 0.3]]) {
+      const gr = c.createLinearGradient(0, 0, 0, h);
+      gr.addColorStop(0, `rgba(200,245,255,${a})`); gr.addColorStop(0.55, `rgba(200,245,255,${a * 0.45})`); gr.addColorStop(1, 'rgba(200,245,255,0)');
+      c.fillStyle = gr;
+      const top = w * 0.18 * k, bot = w * 0.42 * k;
+      c.beginPath(); c.moveTo(w / 2 - top, 0); c.lineTo(w / 2 + top, 0); c.lineTo(w / 2 + bot, h); c.lineTo(w / 2 - bot, h); c.closePath(); c.fill();
+    }
+    c.filter = 'none';
   });
   // блик ряби: рваная сетка светлых линий в мягком овале
   mk(g, 'sea_caustic', 160, 160, (c, w, h) => {

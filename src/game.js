@@ -802,6 +802,9 @@ export class GameScene extends Phaser.Scene {
     const rig = this.textures.exists(ak) ? new Puppet(this, x, y, ak, h, { fly: def.fly || def.swim }) : new Rig(this, x, y, def.look, def.scale);
     // плавающие и высоко летающие держатся в толще воды или воздуха и не опускаются на дорогу
     if (def.fly || def.swim) { rig.fly = true; rig.flyH = def.swim ? 120 : def.high ? 150 : 60; }
+    // стрелки в воде и в небе держатся высоко и на расстоянии: ближним боем их не достать
+    const aloft = !!(def.ranged && (def.swim || def.high));
+    if (aloft) rig.flyH = 230;
     if (def.tint && !this.textures.exists(ak)) { rig.tintAll = def.tint; rig.restoreTint(); }
     rig.face(-1);
     // сложность: с «Кошмара» враги намного крепче и злее, каждая следующая — ещё сильнее
@@ -813,7 +816,7 @@ export class GameScene extends Phaser.Scene {
       type, def, rig, lvl, x, y,
       hp: Math.round(def.hp * hpK * (def.champ ? 6 : def.elite ? 1.6 : 1)), maxHp: Math.round(def.hp * hpK * (def.champ ? 6 : def.elite ? 1.6 : 1)), dmg: def.dmg * dK * (def.boss ? 3.6 : def.champ ? 1.3 : 1),
       cd: rnd(0.3, def.atkCd), stun: 0, slow: 0, slowT: 0, dots: [], vuln: 0, vulnT: 0, weak: 0, weakT: 0, attacking: 0,
-      spacing: rnd(-10, 40), laneOff: rnd(-40, 40), bar: this.add.graphics().setDepth(4500),
+      spacing: rnd(-10, 40), laneOff: rnd(-40, 40), bar: this.add.graphics().setDepth(4500), aloft,
     };
     if (def.champ) { rig.tintAll = 0xffd890; rig.restoreTint(); }
     this.enemies.push(e);
@@ -1388,6 +1391,11 @@ export class GameScene extends Phaser.Scene {
             if (e.def.coward) e.flee = 0.9; // ударил — и наутёк
           }
         }
+      } else if (e.aloft) {
+        // висят вне досягаемости: держат 420–560 по горизонтали, при сближении быстро отплывают
+        if (ad > 560) mx = sp * dir;
+        else if (ad < 420) mx = -Math.max(sp, 320) * dir;
+        if (Math.abs(wantY - e.y) > 6) my = Math.sign(wantY - e.y) * sp * 0.6;
       } else {
         if (ad > want) mx = sp * dir;
         else if (e.def.ranged && ad < 200) mx = -sp * dir;

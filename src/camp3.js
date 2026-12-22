@@ -48,7 +48,7 @@ export const MONSTERS3 = {
   shark:      { name: 'Рифовая акула', hp: 22, dmg: 6, speed: 150, range: 100, atkCd: 1.2, xp: 10, scale: 1.0, look: 'goblin', swim: true, pounce: true },
   seahorse:   { name: 'Морской конёк-копейщик', hp: 26, dmg: 6, speed: 90, range: 130, atkCd: 1.4, xp: 12, scale: 0.9, look: 'cultist', swim: true },
   ray:        { name: 'Скат-жало', hp: 40, dmg: 9, speed: 110, range: 120, atkCd: 1.6, xp: 20, scale: 1.1, look: 'orc', swim: true, poison: true },
-  jelly:      { name: 'Огненная медуза', hp: 20, dmg: 7, speed: 50, range: 380, atkCd: 2.4, xp: 14, scale: 0.9, look: 'cultist', swim: true, ranged: 0xff70c0, poison: true },
+  jelly:      { name: 'Огненная медуза', hp: 20, dmg: 7, speed: 60, range: 640, atkCd: 2.4, xp: 14, scale: 0.9, look: 'cultist', swim: true, ranged: 0xff70c0, poison: true },
   sharkqueen: { name: 'Королева блокады', hp: 540, dmg: 15, speed: 80, range: 180, atkCd: 1.9, xp: 400, scale: 1.75, look: 'boss', boss: true, swim: true, knock: true },
   // Кварталы Ашерона
   drowned:    { name: 'Утопленник', hp: 44, dmg: 9, speed: 64, range: 110, atkCd: 1.5, xp: 20, scale: 1.0, look: 'skeleton', undead: true },
@@ -60,7 +60,7 @@ export const MONSTERS3 = {
   harpy:      { name: 'Гарпия', hp: 70, dmg: 16, speed: 170, range: 110, atkCd: 1.2, xp: 40, scale: 1.0, look: 'cultist', fly: true, high: true, pounce: true },
   griffin:    { name: 'Грифон', hp: 150, dmg: 20, speed: 120, range: 140, atkCd: 1.9, xp: 55, scale: 1.35, look: 'orc', fly: true, high: true, knock: true },
   boarder:    { name: 'Небесный абордажник', hp: 110, dmg: 18, speed: 90, range: 120, atkCd: 1.5, xp: 46, scale: 1.05, look: 'skeleton' },
-  stormjelly: { name: 'Грозовая медуза', hp: 50, dmg: 16, speed: 60, range: 420, atkCd: 2.5, xp: 34, scale: 1.0, look: 'cultist', fly: true, high: true, ranged: 0xa0d8ff },
+  stormjelly: { name: 'Грозовая медуза', hp: 50, dmg: 16, speed: 70, range: 640, atkCd: 2.5, xp: 34, scale: 1.0, look: 'cultist', fly: true, high: true, ranged: 0xa0d8ff },
   captain:    { name: 'Капитан Вейрос Штормовой', hp: 920, dmg: 26, speed: 70, range: 210, atkCd: 2.2, xp: 1100, scale: 1.85, look: 'boss', boss: true, knock: true },
   // Эфирные миры
   construct:  { name: 'Звёздный конструкт', hp: 180, dmg: 22, speed: 50, range: 140, atkCd: 2.3, xp: 60, scale: 1.4, look: 'skeleton', knock: true },
@@ -72,7 +72,7 @@ export const MONSTERS3 = {
   wisp:       { name: 'Огонёк тока', hp: 80, dmg: 24, speed: 190, range: 100, atkCd: 1.0, xp: 60, scale: 0.85, look: 'cultist', fly: true, high: true, coward: true },
   plasmasnake:{ name: 'Плазменный змей', hp: 160, dmg: 28, speed: 130, range: 130, atkCd: 1.3, xp: 96, scale: 1.15, look: 'goblin', pounce: true },
   crystal:    { name: 'Кристальный страж', hp: 240, dmg: 32, speed: 54, range: 150, atkCd: 2.0, xp: 110, scale: 1.35, look: 'skeleton', knock: true },
-  balllight:  { name: 'Шаровая молния', hp: 110, dmg: 30, speed: 70, range: 440, atkCd: 2.3, xp: 100, scale: 1.0, look: 'cultist', fly: true, high: true, ranged: 0x80f0ff },
+  balllight:  { name: 'Шаровая молния', hp: 110, dmg: 30, speed: 80, range: 640, atkCd: 2.3, xp: 100, scale: 1.0, look: 'cultist', fly: true, high: true, ranged: 0x80f0ff },
   archon:     { name: 'Архонт Тока', hp: 2300, dmg: 44, speed: 66, range: 230, atkCd: 2.0, xp: 4000, scale: 2.0, look: 'boss', boss: true, knock: true },
 };
 
