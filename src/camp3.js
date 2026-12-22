@@ -51,10 +51,10 @@ export const MONSTERS3 = {
   jelly:      { name: 'Огненная медуза', hp: 20, dmg: 7, speed: 60, range: 640, atkCd: 2.4, xp: 14, scale: 0.9, look: 'cultist', swim: true, ranged: 0xff70c0, poison: true },
   sharkqueen: { name: 'Королева блокады', hp: 540, dmg: 15, speed: 80, range: 180, atkCd: 1.9, xp: 400, scale: 1.75, look: 'boss', boss: true, swim: true, knock: true },
   // Кварталы Ашерона
-  drowned:    { name: 'Утопленник', hp: 44, dmg: 9, speed: 64, range: 110, atkCd: 1.5, xp: 20, scale: 1.0, look: 'skeleton', undead: true },
-  crab:       { name: 'Портовый краб', hp: 66, dmg: 10, speed: 80, range: 120, atkCd: 1.7, xp: 24, scale: 1.05, look: 'orc', knock: 0.2 },
+  drowned:    { name: 'Утопленник', aquatic: true, hp: 44, dmg: 9, speed: 64, range: 110, atkCd: 1.5, xp: 20, scale: 1.0, look: 'skeleton', undead: true },
+  crab:       { name: 'Портовый краб', aquatic: true, hp: 66, dmg: 10, speed: 80, range: 120, atkCd: 1.7, xp: 24, scale: 1.05, look: 'orc', knock: 0.2 },
   smuggler:   { name: 'Контрабандист-арбалетчик', hp: 30, dmg: 11, speed: 74, range: 440, atkCd: 2.4, xp: 22, scale: 0.95, look: 'cultist', ranged: 0xd0c0a0 },
-  moray:      { name: 'Мурена из канала', hp: 38, dmg: 10, speed: 160, range: 110, atkCd: 1.1, xp: 20, scale: 0.95, look: 'goblin', pounce: true, coward: true },
+  moray:      { name: 'Мурена из канала', aquatic: true, hp: 38, dmg: 10, speed: 160, range: 110, atkCd: 1.1, xp: 20, scale: 0.95, look: 'goblin', pounce: true, coward: true },
   magnate:    { name: 'Утонувший магнат Орвин', hp: 640, dmg: 18, speed: 50, range: 200, atkCd: 2.2, xp: 700, scale: 1.8, look: 'boss', boss: true, undead: true, drain: true },
   // Небесная флотилия
   harpy:      { name: 'Гарпия', hp: 70, dmg: 16, speed: 170, range: 110, atkCd: 1.2, xp: 40, scale: 1.0, look: 'cultist', fly: true, high: true, pounce: true },

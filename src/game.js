@@ -6,6 +6,7 @@ import { Weather } from './weather.js';
 import { Obstacles } from './obstacles.js';
 import { Arena } from './arena.js';
 import { Sea, pierTextures } from './sea.js';
+import { Tide } from './tide.js';
 import { RARITY, makeItem, UNIQUES, rollRarity, EPOCH_BY_ID, SLOTS, setLootBiome, setLootDiff } from './items.js';
 import { buildTextures } from './tex.js';
 import { Rig, Puppet } from './rig.js';
@@ -152,6 +153,7 @@ export class GameScene extends Phaser.Scene {
     this.refreshCaches();
     this.obs.build();
     if (BIOMES.some((B) => B.underwater)) { this.sea = new Sea(this); this.sea.build(); }
+    if (BIOMES.some((B) => B.tides)) this.tide = new Tide(this);
 
     const cam = this.cameras.main;
     this.setBounds(null);
@@ -882,7 +884,7 @@ export class GameScene extends Phaser.Scene {
     let speed = 0;
     if (!this.dashing) {
       const len = Math.hypot(dx, dy) || 1;
-      const v = 270 * st.speed * (1 + this.stk.mod('speed')) * (this.obs.hang ? 0.6 : 1);
+      const v = 270 * st.speed * (1 + this.stk.mod('speed')) * (this.obs.hang ? 0.6 : 1) * (this.tide?.inWater(this.hy) ? 0.65 : 1);
       let nx = hero.x + (dx / len) * v * dt;
       let ny = clampY(this.hy + (dy / len) * v * 0.65 * dt);
       [nx, ny] = this.obs.constrain(hero.x, nx, ny);
@@ -970,6 +972,7 @@ export class GameScene extends Phaser.Scene {
     }
     this.obs?.update(dt);
     this.sea?.update(dt);
+    this.tide?.update(dt);
     this.weather?.update(dt, BIOMES[this.area ? this.area.bi : biomeOf(hero.x)]?.id, this.area?.kind === 'cave');
     this.saveT += dt; if (this.saveT > 8) { this.saveT = 0; save(); }
     this.hudT += dt; if (this.hudT > 0.08) { this.hudT = 0; bus.emit('hud', this.hudData()); }
@@ -1353,7 +1356,7 @@ export class GameScene extends Phaser.Scene {
       e.rig.face(dir);
       let mx = 0, my = 0;
       const want = e.def.ranged ? 340 : e.def.range * 0.8 + e.spacing;
-      const sp = e.def.speed * (1 - e.slow);
+      const sp = e.def.speed * (1 - e.slow) * (this.tide?.inWater(e.y) && !e.def.aquatic && !e.rig.fly ? 0.6 : 1);
       // прыжок гарпии и прочих прыгунов: дуга к цели, удар при приземлении
       if (e.leap) {
         const L = e.leap; L.t += dt; const k = Math.min(1, L.t / L.dur);
