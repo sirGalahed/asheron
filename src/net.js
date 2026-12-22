@@ -53,6 +53,8 @@ export function sendChat(text, ch, land, name) {
   send.chat(m, myChat);
 }
 export function sendState(st) { send.state(st); }
+// арена: служебные сообщения на сервер (только через WebSocket)
+export function arenaSend(o) { return NET.mode === 'ws' && !!send.raw?.(o); }
 
 // ---------- WebSocket ----------
 function viaWs(url) {
@@ -65,6 +67,7 @@ function viaWs(url) {
       if (d.t === 'snap') { NET.peers.clear(); (d.peers || []).forEach((p) => p.id !== player.id && NET.peers.set(p.id, { st: p.st, at: Date.now() })); }
       if (d.t === 'state' && d.id !== player.id) NET.peers.set(d.id, { st: d.st, at: Date.now() });
       if (d.t === 'leave') NET.peers.delete(d.id);
+      if (d.t === 'ar_go' || d.t === 'ar' || d.t === 'ar_top') { bus.emit(d.t, d); return; }
       if (d.t === 'chat' && d.id !== player.id) takeChat(d.id, [d.m], NET.peers.get(d.id)?.st);
       if (typeof d.online === 'number') NET.online = d.online;
       bus.emit('net');
@@ -72,6 +75,7 @@ function viaWs(url) {
     ws.onclose = () => { NET.mode = 'off'; NET.peers.clear(); bus.emit('net'); setTimeout(open, retry); retry = Math.min(15000, retry * 2); };
   };
   send = {
+    raw(o) { if (ws?.readyState === 1) { ws.send(JSON.stringify(o)); return true; } return false; },
     state(st) { lastState = st; if (ws?.readyState === 1) ws.send(JSON.stringify({ t: 'state', st })); },
     chat(m) { if (ws?.readyState === 1) ws.send(JSON.stringify({ t: 'chat', m })); },
   };

@@ -317,6 +317,29 @@ body.portrait .mid::before,body.portrait .mid::after{display:none}
 }
 
 /* ---- мультиплеер: чат и счётчик ---- */
+#stars{position:absolute;right:12px;top:42px;z-index:5;display:flex;gap:2px;pointer-events:none;font:700 22px var(--fh)}
+#online[hidden] + #stars{top:10px}
+#stars i{font-style:normal;color:#3a2e22;text-shadow:0 0 2px #000,0 1px 0 #000}
+#stars i.on{color:#ffd23a;text-shadow:0 0 8px #ffb000,0 1px 0 #5a3a00}
+#arena-cd{position:absolute;left:50%;top:38%;transform:translate(-50%,-50%);z-index:30;text-align:center;pointer-events:none;color:#ffe08a;text-shadow:0 0 18px #ff9a00,0 3px 0 #2a1608}
+#arena-cd b{display:block;font:700 120px/1 var(--fh)}
+#arena-cd small{display:block;font:600 22px var(--fh);color:#f3dca0;margin-top:8px}
+#arena-cd.pop b{animation:cdpop .9s ease-out}
+@keyframes cdpop{0%{transform:scale(1.8);opacity:0}25%{transform:scale(1);opacity:1}100%{transform:scale(.92);opacity:.85}}
+.wps.arena-row{grid-template-columns:1fr 1fr;margin-bottom:8px}
+.wps .wp.arena{border-color:#a07a2a!important}
+table.lead{width:100%;border-collapse:collapse;font:15px var(--fb,Georgia,serif);color:#e8d8b8}
+table.lead th{color:var(--gold2,#ffd88a);text-align:left;padding:4px 6px;border-bottom:1px solid #5a4220}
+table.lead td{padding:4px 6px;border-bottom:1px solid #2a1e14}
+.camp.arena-card{border-color:#a07a2a}
+.camp.arena-card h3{color:#ffd23a}
+.camp .astars{display:flex;gap:4px;margin:8px 0 10px;font:700 26px var(--fh)}
+.camp .astars i{font-style:normal;color:#3a2e22;text-shadow:0 1px 0 #000}
+.camp .astars i.on{color:#ffd23a;text-shadow:0 0 8px #ffb000}
+.camp .abtns{display:flex;gap:10px;flex-wrap:wrap}
+.camp .abtns button{flex:1 1 120px;min-height:44px}
+.rating-ov{position:fixed;inset:0;z-index:100;background:#000a;display:flex;align-items:center;justify-content:center;padding:16px}
+.rating-ov .panel{position:relative;width:min(720px,100%);max-height:90dvh;overflow:auto}
 #online{position:absolute;right:12px;top:10px;z-index:5;font:600 14px var(--fh);color:#bfe0ff;background:#0a0608b0;border:1px solid #4a6a8a;border-radius:3px;padding:3px 10px;pointer-events:none}
 #chat{position:absolute;left:12px;bottom:calc(var(--hudh) + 12px);z-index:6;width:min(420px,58%);pointer-events:none;display:grid;gap:4px}
 #chat .log{display:grid;gap:2px;max-height:30vh;overflow:hidden;align-content:end}
@@ -523,7 +546,7 @@ body:not(.portrait) #hud .btns{position:absolute;left:50%;bottom:100%;transform:
 body:not(.portrait) #hud .btns .ib{width:calc(var(--hw) * .032);height:calc(var(--hw) * .032);min-width:34px;min-height:34px;padding:5px}
 
 /* ---- v0.7: главное меню и создание героя ---- */
-.menu.camps{justify-content:flex-start}
+.menu.camps{justify-content:flex-start;gap:12px}
 .campgrid{display:flex;gap:18px;flex-wrap:wrap;justify-content:center;width:min(1100px,100%);margin-top:auto}
 .camp{flex:1 1 320px;max-width:520px;display:flex;flex-direction:column;min-height:0;height:auto;padding:0;text-align:left;overflow:hidden;border:2px solid #5a4220;border-radius:6px;background:rgba(12,8,6,.88);cursor:pointer;transition:border-color .2s,box-shadow .2s,transform .2s}
 .camp:hover{border-color:#ffd23a;box-shadow:0 0 18px #ffd23a55;transform:translateY(-2px)}

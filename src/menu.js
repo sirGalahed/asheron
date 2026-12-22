@@ -89,7 +89,7 @@ export function showMenu(root, { onPlay, onCreate }) {
 }
 
 // Выбор кампании — после выбора или создания героя
-export function showCampaigns(root, hero, camps, { onPick, onBack }) {
+export function showCampaigns(root, hero, camps, { onPick, onBack, onArena, onRating }) {
   const prog = (id) => {
     const st = (hero.camp || 1) === id ? hero : hero.camps?.[id];
     if (!st) return 'Не начата';
@@ -102,9 +102,44 @@ export function showCampaigns(root, hero, camps, { onPick, onBack }) {
         <button class="camp ${(hero.camp || 1) === c.id ? 'last' : ''}" data-camp="${c.id}">
           <div class="cimg" style="background-image:url('${c.img}')"></div>
           <div class="ctext"><h3>${esc(c.name)}</h3><p class="csub">${esc(c.sub)}</p>${c.story.map((t) => `<p class="cstory">${esc(t)}</p>`).join('')}<small>${prog(c.id)}</small></div>
-        </button>`).join('')}</div>
+        </button>`).join('')}${onArena ? `
+        <div class="camp arena-card" id="camp-arena" role="button" tabindex="0">
+          <div class="cimg" style="background-image:url('img/arena.jpg');background-position:center 65%"></div>
+          <div class="ctext"><h3>Арена</h3><p class="csub">Бой один на один: с живым игроком или с ботом своего уровня</p>
+            <p class="cstory">Пять секунд на поиск соперника. Если никого нет — выйдет случайный герой твоего уровня со своими умениями. За каждую победу — золотая звезда.</p>
+            <div class="astars">${Array.from({ length: 5 }, (_, i) => `<i class="${i < (hero.stars || 0) ? 'on' : ''}">★</i>`).join('')}</div>
+            <div class="abtns"><button class="go" id="arena-go">В бой</button><button class="ghost" id="arena-rating">Рейтинг</button></div>
+          </div>
+        </div>` : ''}</div>
+
       <button class="ghost" id="camp-back">← К героям</button>
     </div>`;
   root.querySelectorAll('[data-camp]').forEach((b) => (b.onclick = () => onPick(+b.dataset.camp)));
   root.querySelector('#camp-back').onclick = onBack;
+  const ab = root.querySelector('#camp-arena');
+  if (ab) {
+    ab.onclick = (ev) => { if (ev.target.closest('#arena-rating')) return; onArena(); };
+    root.querySelector('#arena-rating').onclick = (ev) => { ev.stopPropagation(); onRating?.(); };
+  }
+}
+
+// Рейтинг арены прямо из меню: две вкладки, место — по уровню побеждённого соперника
+export function showRating(rows, { status, onClose }) {
+  let tab = 'pvp';
+  const el = document.createElement('div'); el.className = 'rating-ov';
+  const draw = () => {
+    const list = (rows?.[tab] || []);
+    el.innerHTML = `<div class="panel"><header><h2>Рейтинг арены</h2><button class="x" data-x aria-label="Закрыть">✕</button></header>
+      <div class="tabs"><button class="${tab === 'pvp' ? 'on' : ''}" data-tab="pvp">PVP</button><button class="${tab === 'bots' ? 'on' : ''}" data-tab="bots">BOTS</button></div>
+      <p class="sub">${esc(status || 'Место — по уровню самого сильного побеждённого соперника.')}</p>
+      <table class="lead"><tr><th>#</th><th>Герой</th><th>Класс</th><th>Лучший соперник</th><th>Побед</th></tr>
+      ${list.length ? list.map((r, i) => `<tr><td>${i + 1}</td><td>${esc(r.n || 'Странник')}</td><td>${esc(CLASSES[r.c]?.name || '')}</td><td>ур. ${r.best | 0}</td><td>${r.wins | 0}</td></tr>`).join('') : '<tr><td colspan="5" class="hint">Пока никто не побеждал</td></tr>'}</table>
+      <div class="done-row"><button class="done" data-x>Готово</button></div></div>`;
+    el.querySelectorAll('[data-tab]').forEach((b) => (b.onclick = () => { tab = b.dataset.tab; draw(); }));
+    el.querySelectorAll('[data-x]').forEach((b) => (b.onclick = shut));
+  };
+  const shut = () => { el.remove(); onClose?.(); };
+  el.onclick = (ev) => { if (ev.target === el) shut(); };
+  draw(); document.body.appendChild(el);
+  return { update(r, st) { rows = r; status = st; draw(); } };
 }

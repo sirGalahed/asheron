@@ -5,7 +5,8 @@ import { RARITY, SLOTS, SLOT_NAMES, AFFIX, UNIQUE_BY_ID, EPOCH_BY_ID, STYLES, ST
 import { BIOMES, SECRETS, diffName, DIFFS, MAX_DIFF, CAMP, VICTORY_TEXT } from './world.js';
 import { randomName, cleanName } from './names.js';
 import { perksFor } from './perks.js';
-import { NET, sendChat, player, savePlayer } from './net.js';
+import { NET, sendChat, player, savePlayer, arenaSend } from './net.js';
+import { localBoard } from './arena.js';
 import { pickAllowed, num, H, bus, stats, learnedSkills, skillIds, skillDefOf, canRank, canExt, canPerk, respec, respecRefund, spentPoints, equip, unequip, repairCost, refreshShop, save, BAG_SIZE, sellPrice, canEquip } from './state.js';
 import { itemIcon, skillIcon, ART } from './tex.js';
 import { G } from './game.js';
@@ -80,6 +81,16 @@ export function initUI() {
   bus.on('waypoint', () => openWaypoint());
   bus.on('statue', () => openStatue());
   bus.on('toast', toast);
+  // золотые звёзды арены — в правом верхнем углу
+  const drawStars = () => {
+    let el = document.getElementById('stars');
+    if (!el) { el = document.createElement('div'); el.id = 'stars'; document.getElementById('online')?.after(el) || document.body.appendChild(el); }
+    const n = H.s?.stars || 0; el.hidden = !H.s;
+    el.innerHTML = Array.from({ length: 5 }, (_, i) => `<i class="${i < n ? 'on' : ''}">★</i>`).join('');
+    el.title = `Золотые звёзды арены: ${n} из 5`;
+  };
+  bus.on('stars', drawStars); bus.on('ready', drawStars); setTimeout(drawStars, 0);
+  bus.on('ar_top', (d) => { if (modal === 'arenatop') openArenaTop(null, d); });
   bus.on('death', showDeath);
   bus.on('victory', showVictory);
   bus.on('boss', (e) => { const b = $('#boss'); b.hidden = !e; if (e) { G.bossRef = e; b.querySelector('span').textContent = e.def.name; } });
@@ -143,7 +154,8 @@ function open(name, html, cls = '') {
     if (!hdr) { hdr = document.createElement('header'); panel.prepend(hdr); }
     hdr.querySelectorAll('button.xx').forEach((b) => (b.className = 'x'));
     if (!hdr.querySelector('[data-close]')) hdr.insertAdjacentHTML('beforeend', '<button data-close class="x" aria-label="Закрыть">✕</button>');
-    panel.insertAdjacentHTML('beforeend', '<div class="done-row"><button data-close class="done">Готово</button></div>');
+    // «Готово» добавляем, только если своей такой кнопки в окне нет
+    if (![...panel.querySelectorAll('button')].some((b) => /Готово/.test(b.textContent))) panel.insertAdjacentHTML('beforeend', '<div class="done-row"><button data-close class="done">Готово</button></div>');
   }
   m.onpointerdown = (ev) => { m.downOut = ev.target === m; };
   m.onclick = (ev) => { if (ev.target === m && m.downOut && !NOCLOSE.includes(modal)) close(); };
@@ -482,10 +494,30 @@ function openWaypoint() {
     <header><h2>Путевой камень</h2><button data-close class="x" aria-label="Закрыть">✕</button></header>
     <p class="sub">Руны вспыхивают под ладонью. Камень помнит деревни, где вы уже были.</p>
     <button class="wp group" id="wp-group" ${mates.length ? '' : 'disabled'}><b>Найти группу...</b><small>${mates.length ? `Перенестись к игроку: ${esc(mates[0].n)} (${esc(mates[0].where)})${mates.length > 1 ? ` и ещё ${mates.length - 1}` : ''}` : 'Сейчас в этой кампании никто не играет'}</small></button>
+    <div class="wps arena-row"><button class="wp arena" id="wp-arena"><b>Арена</b><small>${NET.mode === 'ws' ? 'Бой с игроком; если никого нет — с ботом' : 'Бой с ботом своего уровня'} · ★ ${s.stars || 0}/5</small></button><button class="wp" id="wp-top"><b>Лидеры арены</b><small>PVP и BOTS</small></button></div>
     <div class="wps">${BIOMES.map((B, i) => `<button class="wp ${i === here ? 'cur' : ''}" data-wp="${i}" ${s.visited.includes(i) ? '' : 'disabled'}><b>${B.village}</b><small>${s.visited.includes(i) ? (i === here ? 'Вы здесь' : `Край: ${B.name}`) : 'Ещё не открыта'}</small></button>`).join('')}</div>`);
   m.querySelectorAll('[data-wp]').forEach((b) => (b.onclick = () => { forceClose(); if (+b.dataset.wp !== here) G.scene.travel(+b.dataset.wp); }));
+  m.querySelector('#wp-arena').onclick = () => { forceClose(); G.scene.arena.find(); };
+  m.querySelector('#wp-top').onclick = () => openArenaTop('pvp');
   const gb = m.querySelector('#wp-group');
   if (gb && mates.length) gb.onclick = () => { forceClose(); G.scene.joinGroup(mates[0]); };
+}
+
+// ---------- таблица лидеров арены: место — по уровню побеждённого соперника ----------
+let topTab = 'pvp', topData = null;
+function openArenaTop(tab, data) {
+  if (tab) topTab = tab;
+  if (data) topData = data;
+  if (!data && arenaSend({ t: 'ar_top' })) topData = topData || null;
+  const lb = localBoard();
+  const rows = (topData ? topData[topTab] : Object.values(lb[topTab] || {}).sort((a, b) => b.best - a.best || b.wins - a.wins)) || [];
+  const m = open('arenatop', `
+    <header><h2>Лидеры арены</h2></header>
+    <div class="tabs"><button class="tab ${topTab === 'pvp' ? 'on' : ''}" data-tab="pvp">PVP</button><button class="tab ${topTab === 'bots' ? 'on' : ''}" data-tab="bots">BOTS</button></div>
+    <p class="sub">${topData ? 'Место — по уровню самого сильного побеждённого соперника.' : NET.mode === 'ws' ? 'Загрузка…' : 'Сервер недоступен — показаны победы на этом устройстве.'}</p>
+    <table class="lead"><tr><th>#</th><th>Герой</th><th>Класс</th><th>Лучший соперник</th><th>Побед</th></tr>
+    ${rows.length ? rows.map((r, i) => `<tr><td>${i + 1}</td><td>${esc(r.n || 'Странник')}</td><td>${esc(CLASSES[r.c]?.name || '')}</td><td>ур. ${r.best | 0}</td><td>${r.wins | 0}</td></tr>`).join('') : '<tr><td colspan="5" class="hint">Пока никто не побеждал</td></tr>'}</table>`);
+  m.querySelectorAll('[data-tab]').forEach((b) => (b.onclick = () => openArenaTop(b.dataset.tab, topData)));
 }
 
 // ---------- статуя Судии: сложность ----------

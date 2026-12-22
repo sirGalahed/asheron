@@ -1,13 +1,14 @@
 import Phaser from 'phaser';
 import { VIEW_H, AREAS, SEG, CAMPAIGNS, setCampaign } from './world.js';
 import { H, newHero, save, loadChar, newCharId, bus, stats, skillStats, useCampaign } from './state.js';
-import { showMenu, showCampaigns } from './menu.js';
+import { showMenu, showCampaigns, showRating } from './menu.js';
+import { localBoard } from './arena.js';
 import { GameScene, G } from './game.js';
 import { initUI } from './ui.js';
 import { audioInit, setMusic } from './audio.js';
 import { makeItem } from './items.js';
 import { CLASSES } from './classes.js';
-import { netStart, player } from './net.js';
+import { netStart, player, NET, arenaSend } from './net.js';
 import { randomName } from './names.js';
 
 const stage = document.getElementById('stage');
@@ -64,14 +65,37 @@ new ResizeObserver(onResize).observe(stage);
 const title = document.getElementById('title');
 // после героя — выбор кампании; вторая кампания подгружает свой арт (art2.js)
 let picking = false, begun = false;
-const pickCamp = (fresh) => showCampaigns(title, H.s, CAMPAIGNS, {
+const pickCampRef = {};
+const pickCamp = (fresh) => showCampaigns(title, H.s, CAMPAIGNS, Object.assign(pickCampRef, {
   onBack: () => { H.s = null; H.cid = null; title.__redraw(); },
-  onPick: (n) => {
+  onRating: () => {
+    // сервер подключаем заранее, чтобы взять общий рейтинг; без него — победы на этом устройстве
+    const loc = localBoard(), sortL = (m) => Object.values(loc[m] || {}).sort((a, b) => b.best - a.best || b.wins - a.wins);
+    const local = { pvp: sortL('pvp'), bots: sortL('bots') };
+    const v = showRating(null, { status: 'Загрузка…' });
+    let got = false;
+    bus.on('ar_top', (d) => { got = true; v.update(d); });
+    netStart();
+    let n = 0;
+    const tick = () => {
+      if (got) return;
+      if (arenaSend({ t: 'ar_top' })) { setTimeout(() => { if (!got) v.update(local, 'Сервер не ответил — показаны победы на этом устройстве.'); }, 3000); return; }
+      if (++n < 12) setTimeout(tick, 250); else v.update(local, 'Сервер недоступен — показаны победы на этом устройстве.');
+    };
+    tick();
+  },
+  onArena: () => {
+    // арена прямо из меню: входим в последнюю кампанию героя и сразу ищем соперника
+    let done = false;
+    bus.on('ready', () => { if (done) return; done = true; setTimeout(() => G.scene?.arena?.find(), 1200); });
+    pickCampRef.onPick(H.s.camp || 1, true);
+  },
+  onPick: (n, noStory) => {
     // защита от повторного нажатия, пока грузится арт: иначе запускались две игры сразу
     if (picking) return; picking = true;
     setCampaign(n);
     const first = useCampaign(H.s, n, SEG) || fresh;
-    const go = () => { if (first) storyOnReady(n); begin(); };
+    const go = () => { if (first && !noStory) storyOnReady(n); begin(); };
     if (n === 2 && !window.ASH_ART2) {
       showLoading();
       const sc = document.createElement('script'); sc.src = 'art2.js';
@@ -79,7 +103,7 @@ const pickCamp = (fresh) => showCampaigns(title, H.s, CAMPAIGNS, {
       sc.onerror = go; document.head.appendChild(sc);
     } else go();
   },
-});
+}));
 function storyOnReady(n) {
   const c = CAMPAIGNS.find((x) => x.id === n);
   let done = false;

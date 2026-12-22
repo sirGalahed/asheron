@@ -1,0 +1,267 @@
+// Арена у путевого камня: бой один на один в случайном крае, экран стоит на месте.
+// Соперник — живой игрок (подбор 5 секунд через сервер) или бот: случайный герой того же уровня
+// со случайным набором умений своего класса. За победу — золотая звезда (до 5).
+import Phaser from 'phaser';
+import { LANE_TOP, LANE_BOT, VIEW_H, SEG, VILLAGE_W, BIOMES, CAMP, villageX, bossX, depthScale } from './world.js';
+import { CLASSES } from './classes.js';
+import { NET, arenaSend, player } from './net.js';
+import { H, bus, stats, rnd, pick, save } from './state.js';
+
+const MID = Math.round((LANE_TOP + LANE_BOT) / 2);
+const HITS = 22; // сколько средних ударов выдерживает каждый боец
+const BOT_NAMES = ['Ворон', 'Ирга', 'Беляна', 'Грим', 'Святогор', 'Мирава', 'Хорт', 'Ждана', 'Остромир', 'Рогнеда', 'Тур', 'Велеса', 'Брячислав', 'Ольха', 'Яробор', 'Милана'];
+const BOARD_KEY = 'asheron-arena-board';
+// как умения класса выглядят у бота
+const BOT_ACT = { proj: 'bolt', chain: 'bolt', drain: 'bolt', curse: 'bolt', nova: 'nova', spin: 'nova', aura: 'nova', zone: 'meteor', meteor: 'meteor', smite: 'meteor', corpse: 'meteor', wave: 'wave', dash: 'leap', zeal: 'leap', melee: 'heavy', heal: 'heal', shield: 'heal', buff: 'rage', summon: 'rage' };
+
+export function localBoard() { try { return JSON.parse(localStorage.getItem(BOARD_KEY) || 'null') || { pvp: {}, bots: {} }; } catch (e) { return { pvp: {}, bots: {} }; } }
+function recordLocal(mode, lvl) {
+  const b = localBoard(), s = H.s, k = `${player.id}:${s.name || s.cls}`;
+  const r = b[mode][k] || { n: s.name || 'Странник', c: s.cls, best: 0, wins: 0 };
+  r.n = s.name || r.n; r.wins += 1; r.best = Math.max(r.best, lvl); b[mode][k] = r;
+  try { localStorage.setItem(BOARD_KEY, JSON.stringify(b)); } catch (e) { /* нет хранилища */ }
+}
+
+export class Arena {
+  constructor(scene) {
+    this.g = scene; this.on = false; this.queue = null;
+    bus.on('ar_go', (d) => this.matched(d));
+    bus.on('ar', (d) => this.netMsg(d));
+  }
+
+  // ---------- подбор соперника: 5 секунд, отсчёт в центре экрана ----------
+  find() {
+    if (this.on || this.queue) return;
+    const s = H.s;
+    this.queue = { t: 5 };
+    arenaSend({ t: 'ar_q', info: { pid: player.id, n: s.name || 'Странник', c: s.cls, l: s.level, camp: CAMP, g: this.g.myGear } });
+    this.cd(5, 'Поиск соперника');
+    this.queue.tm = setInterval(() => {
+      if (!this.queue) return;
+      this.queue.t -= 1;
+      if (this.queue.t > 0) { this.cd(this.queue.t, 'Поиск соперника'); return; }
+      clearInterval(this.queue.tm); this.queue = null;
+      arenaSend({ t: 'ar_x' });
+      this.begin('bot', null, Math.floor(Math.random() * BIOMES.length), 0);
+    }, 1000);
+  }
+  matched(d) {
+    if (!this.queue || this.on) return;
+    clearInterval(this.queue.tm); this.queue = null;
+    this.begin('pvp', d.foe, Math.max(0, Math.min(BIOMES.length - 1, d.bi | 0)), d.side | 0);
+  }
+  cd(n, sub) {
+    let el = document.getElementById('arena-cd');
+    if (!el) { el = document.createElement('div'); el.id = 'arena-cd'; document.getElementById('game-wrap')?.appendChild(el) || document.body.appendChild(el); }
+    el.hidden = n == null;
+    if (n == null) return;
+    el.innerHTML = `<b>${n}</b>${sub ? `<small>${sub}</small>` : ''}`;
+    el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop');
+  }
+
+  // точка боя в крае: подальше от ловушек, преград, деревни и порталов
+  spot(bi) {
+    const g = this.g, busy = [];
+    const o = g.obs;
+    if (o) { o.bars.forEach((b) => busy.push(b.x, b.x0 - 300, b.x1 + 300, b.plateAt?.x ?? b.x)); o.traps.forEach((t) => busy.push(t.x)); o.items.forEach((n) => busy.push(n.x)); }
+    (g.portals || []).forEach((p) => busy.push(p.x));
+    (g.npcs || []).forEach((n) => busy.push(n.x));
+    (g.gates || []).forEach((q) => busy.push(q.img?.x ?? q.x));
+    const a = villageX(bi) + VILLAGE_W + 900, b = bossX(bi) - 1300;
+    // самое свободное место; среди почти одинаково свободных — случайное
+    const sc = [];
+    for (let x = a; x < b; x += 50) sc.push({ x, d: Math.min(4000, ...busy.map((q) => Math.abs(q - x))) });
+    const top = Math.max(...sc.map((o) => o.d));
+    const ok = sc.filter((o) => o.d >= Math.min(top, 1000) - 1);
+    return (ok.length ? pick(ok) : sc[0]).x;
+  }
+
+  // ---------- начало боя ----------
+  begin(mode, foe, bi, side) {
+    const g = this.g, s = H.s, st = stats();
+    this.cd(null);
+    if (g.heroDown > 0 || s.hp <= 0) return;
+    const ret = { x: g.hero.x, y: g.hy, A: g.area || null };
+    const cx = this.spot(bi);
+    // средний удар героя: от него считаются «очки здоровья» обоих бойцов на арене
+    let sum = 0; for (let i = 0; i < 24; i++) sum += g.roll(1).d;
+    this.hitBase = Math.max(1, sum / 24) * HITS;
+    this.on = true; this.mode = mode; this.ret = ret; this.cx = cx; this.done = false; this.sendT = 0; this.t = 0;
+    g.goTo(cx + (side ? 340 : -340), MID);
+    s.x = ret.x; s.y = ret.y; // в сохранении герой остаётся у камня
+    g.cameras.main.stopFollow(); g.cameras.main.centerOn(cx, VIEW_H / 2);
+    if (g.obs) g.obs.off = true;
+    s.hp = st.maxHp; s.mana = st.maxMana;
+    this.half = Math.min(620, g.cameras.main.width / g.cameras.main.zoom / 2 - 90);
+    const c = mode === 'bot' ? pick(Object.keys(CLASSES)) : (CLASSES[foe?.c] ? foe.c : 'barbarian');
+    const lvl = mode === 'bot' ? s.level : Math.max(1, foe?.l | 0);
+    const name = mode === 'bot' ? pick(BOT_NAMES) : (foe?.n || 'Странник');
+    const fx = cx + (side ? -340 : 340);
+    const rig = g.heroRig(fx, MID, c);
+    if (mode === 'pvp' && foe?.g) try { g.dressRig(rig, foe.g); } catch (e) { /* чужие данные */ }
+    rig.face(side ? 1 : -1);
+    const ranged = ['amazon', 'sorceress', 'necromancer'].includes(c);
+    const def = { name: `${name} · ур. ${lvl}`, hp: 1, dmg: 1, speed: 190, range: ranged ? 520 : 150, atkCd: ranged ? 1.25 : 1.0, xp: 0, scale: 1.31, champ: true, arena: true, ranged: ranged ? (c === 'sorceress' ? 0x9fd8ff : c === 'necromancer' ? 0xa8ff9a : 0xffe0a0) : 0 };
+    const armorK = (100 + st.armor * 4) / 100;
+    const e = {
+      type: 'arena', def, rig, lvl, x: fx, y: MID, cls: c,
+      hp: mode === 'bot' ? this.hitBase : 1000, maxHp: mode === 'bot' ? this.hitBase : 1000,
+      dmg: st.maxHp * 0.06 * armorK,
+      cd: 1.2, stun: 0, slow: 0, slowT: 0, dots: [], vuln: 0, vulnT: 0, weak: 0, attacking: 0, spacing: 0, laneOff: 0,
+      bar: g.add.graphics().setDepth(4500), net: mode === 'pvp',
+    };
+    if (mode === 'bot') {
+      // случайные 3 умения класса бота
+      const sk = Object.entries(CLASSES[c].skills || {}).filter(([, d]) => BOT_ACT[d.type]);
+      e.skills = Phaser.Utils.Array.Shuffle(sk).slice(0, 3).map(([, d]) => ({ name: d.name, act: BOT_ACT[d.type], color: d.color }));
+      e.skT = 2.5;
+    } else { e.tx = fx; e.ty = MID; e.fhp = 1; }
+    this.foe = e;
+    g.enemies.push(e);
+    bus.emit('boss', e);
+    this.label = g.add.text(fx, MID - 300, def.name, { fontFamily: 'Georgia, serif', fontSize: '18px', color: '#ffb0a0', stroke: '#140a08', strokeThickness: 5 }).setOrigin(0.5).setDepth(4000);
+    bus.emit('toast', `Арена · ${BIOMES[bi].name}`);
+    this.cd('Бой!', mode === 'bot' ? `Соперник: ${name}, ${CLASSES[c].name}` : `Соперник: ${name}`);
+    setTimeout(() => { if (this.on) this.cd(null); }, 1300);
+    bus.emit('arena');
+  }
+
+  // границы арены: экран не прокручивается
+  minX() { return this.cx - this.half; }
+  maxX() { return this.cx + this.half; }
+
+  update(dt) {
+    if (!this.on) return;
+    const g = this.g, e = this.foe;
+    this.t += dt;
+    if (e && e.hp > 0) {
+      e.x = Phaser.Math.Clamp(e.x, this.minX(), this.maxX());
+      this.label.setPosition(e.x, e.y - 300 * depthScale(e.y) + (e.rig.jumpY || 0));
+      if (this.mode === 'bot' && !this.done && e.stun <= 0 && !e.leap) this.botSkills(e, dt);
+    }
+    if (this.mode === 'pvp' && !this.done) {
+      this.sendT += dt;
+      if (this.sendT > 0.1) {
+        this.sendT = 0;
+        arenaSend({ t: 'ar', s: { x: Math.round(g.hero.x - this.cx), y: Math.round(g.hy), f: g.hero.facing, a: g.lastCast || 0, hp: Math.max(0, H.s.hp / stats().maxHp) } });
+      }
+      if (this.t > 8 && !this.lastMsg) this.lastMsg = this.t;
+    }
+  }
+
+  // соперник-игрок: двигается по сообщениям сети
+  netFoe(e, dt) {
+    const k = Math.min(1, dt * 10), ox = e.x, oy = e.y;
+    e.x += (e.tx - e.x) * k; e.y += (e.ty - e.y) * k;
+    e.rig.x = e.x; e.rig.y = e.y; e.rig.root.setDepth(e.y); e.rig.root.setScale(depthScale(e.y));
+    e.rig.update(dt, Math.hypot(e.x - ox, e.y - oy) / Math.max(dt, 0.001));
+    e.hp = Math.max(1, e.fhp * e.maxHp); // здоровье соперника — только по его же сообщениям
+  }
+  netMsg(d) {
+    if (!this.on || this.mode !== 'pvp' || this.done) return;
+    const e = this.foe;
+    if (d.s && e) {
+      e.tx = this.cx + d.s.x; e.ty = Phaser.Math.Clamp(d.s.y, LANE_TOP, LANE_BOT); e.fhp = d.s.hp;
+      e.rig.face(d.s.f);
+      if (d.s.a && d.s.a !== e.ca) { e.ca = d.s.a; e.rig.play(pick(['slash', 'cast', 'stab']), 0.45); }
+    }
+    if (typeof d.hit === 'number' && d.hit > 0) {
+      const st = stats(), dmg = Math.max(1, Math.round(d.hit * st.maxHp));
+      H.s.hp -= dmg;
+      this.g.hero.flash(0xff3030);
+      this.g.floatText(this.g.hero.x, this.g.hy - 250, `-${dmg}`, '#ff5040', 26);
+      if (H.s.hp <= 0) this.lose();
+    }
+    if (d.dead) { if (e) e.fhp = 0; this.win(); }
+    if (d.gone) this.win(true);
+  }
+  // мой удар по сопернику-игроку: шлём долю его здоровья
+  hitNet(e, dmg) {
+    if (this.done) return;
+    const frac = Math.min(0.5, dmg / this.hitBase);
+    arenaSend({ t: 'ar', hit: frac });
+    this.g.floatText(e.x + rnd(-20, 20), e.y - 280, String(dmg), '#fff4e0', 24);
+    e.rig.flash(0xffffff);
+  }
+
+  // ---------- умения бота ----------
+  botSkills(e, dt) {
+    const g = this.g, hx = g.hero.x, hy = g.hy, dir = Math.sign(hx - e.x) || 1;
+    e.skT -= dt;
+    if (e.skT > 0 || !e.skills?.length || e.attacking > 0) return;
+    e.skT = rnd(2.6, 4.2);
+    const sk = pick(e.skills), col = Phaser.Display.Color.HexStringToColor(sk.color || '#ffffff').color;
+    g.floatText(e.x, e.y - 330, sk.name, sk.color || '#ffd8a0', 20);
+    e.rig.play('cast', 0.5);
+    const near = (r) => Math.abs(hx - e.x) < r && Math.abs(hy - e.y) < r * 0.45 && g.jumpY > -80;
+    if (sk.act === 'bolt') {
+      const save = e.def.ranged; e.def.ranged = col;
+      for (const oy of [-70, 0, 70]) g.enemyBolt(e, { x: hx, y: hy + oy });
+      e.def.ranged = save;
+    } else if (sk.act === 'nova') {
+      g.ringFx(e.x, e.y, col, 280);
+      if (near(280)) g.hitHero(e.dmg * 1.5, e);
+    } else if (sk.act === 'wave') {
+      g.ringFx(e.x, e.y, col, 340);
+      if (near(340)) { g.hitHero(e.dmg * 1.2, e); g.knockDown(dir); }
+    } else if (sk.act === 'meteor') {
+      const tx = hx, ty = hy;
+      g.ringFx(tx, ty, 0xff6030, 130, 0.9);
+      g.time.delayedCall(800, () => {
+        if (!this.on || this.done) return;
+        g.ringFx(tx, ty, col, 160); g.cameras.main.shake(120, 0.006);
+        if (Math.abs(g.hero.x - tx) < 140 && Math.abs(g.hy - ty) < 70) g.hitHero(e.dmg * 2.2, e);
+      });
+    } else if (sk.act === 'leap') {
+      e.leap = { t: 0, dur: 0.55, x0: e.x, y0: e.y, x1: Phaser.Math.Clamp(hx - dir * 70, this.minX(), this.maxX()), y1: hy };
+    } else if (sk.act === 'heavy') {
+      if (near(190)) { g.hitHero(e.dmg * 2, e); g.cameras.main.shake(100, 0.005); }
+      else e.leap = { t: 0, dur: 0.5, x0: e.x, y0: e.y, x1: Phaser.Math.Clamp(hx - dir * 70, this.minX(), this.maxX()), y1: hy };
+    } else if (sk.act === 'heal') {
+      e.hp = Math.min(e.maxHp, e.hp + e.maxHp * 0.15); g.ringFx(e.x, e.y, 0x9affa0, 160);
+    } else if (sk.act === 'rage') {
+      e.dmg *= 1.15; g.ringFx(e.x, e.y, 0xff5040, 160);
+    }
+  }
+
+  // ---------- итог ----------
+  win(byLeave) {
+    if (!this.on || this.done) return;
+    this.done = true;
+    const g = this.g, s = H.s, e = this.foe;
+    if (e) { e.hp = 0; e.rig.die(); e.bar.clear(); }
+    s.stars = Math.min(5, (s.stars || 0) + 1);
+    const mode = this.mode === 'pvp' ? 'pvp' : 'bots';
+    recordLocal(mode, e?.lvl || 1);
+    arenaSend({ t: 'ar_win', mode, pid: player.id, lvl: e?.lvl || 1, n: s.name || 'Странник', c: s.cls });
+    bus.emit('boss', null); bus.emit('stars');
+    this.cd('★', byLeave ? 'Соперник покинул арену. Победа!' : 'Победа! Золотая звезда');
+    save();
+    setTimeout(() => this.end(), 2800);
+  }
+  lose() {
+    if (!this.on || this.done) return;
+    this.done = true;
+    if (this.mode === 'pvp') arenaSend({ t: 'ar', dead: 1 });
+    H.s.hp = 1;
+    this.g.knockDown?.(-this.g.hero.facing || -1);
+    bus.emit('boss', null);
+    this.cd('✕', 'Поражение');
+    setTimeout(() => this.end(), 2800);
+  }
+  end() {
+    if (!this.on) return;
+    const g = this.g, e = this.foe, st = stats();
+    this.cd(null);
+    if (e) { g.enemies = g.enemies.filter((o) => o !== e); e.bar.destroy(); if (!e.rig.dead) e.rig.destroy(); }
+    this.label?.destroy(); this.foe = null;
+    this.on = false;
+    if (this.mode === 'pvp') arenaSend({ t: 'ar_x' });
+    if (g.obs) g.obs.off = false;
+    g.heroDown = 0; g.hero.frozen = false; g.hero.body.angle = 0;
+    H.s.hp = st.maxHp; H.s.mana = st.maxMana;
+    g.goTo(this.ret.x, this.ret.y, this.ret.A);
+    g.cameras.main.startFollow(g.hero.root, true, 0.12, 0);
+    bus.emit('arena');
+  }
+}

@@ -1,16 +1,17 @@
+import { bus } from './state.js';
 // Редкая погода: раз в несколько минут в крае может начаться дождь, метель, пепелопад, песчаная буря…
 // Рисуется поверх мира (без прокрутки), в подземельях её нет.
 const KINDS = {
-  rain:   { name: 'Начинается дождь', n: 170, col: 0x9ab4d0, a: 0.55, vx: -120, vy: 1300, len: 26, w: 2, veil: [0x20304a, 0.22] },
-  storm:  { name: 'Гроза над Пределом', n: 200, col: 0xb8a0ff, a: 0.6, vx: -260, vy: 1500, len: 30, w: 2, veil: [0x140a24, 0.32], flash: 0xd8c8ff },
-  snow:   { name: 'Метель на перевале', n: 220, col: 0xffffff, a: 0.85, vx: -340, vy: 160, size: [2, 5], wob: 40, veil: [0xc8d8f0, 0.18] },
-  ash:    { name: 'С неба падает пепел', n: 170, col: 0x9a8a80, a: 0.8, vx: -60, vy: 90, size: [2, 4], wob: 30, veil: [0x401810, 0.2], ember: 0.18 },
-  embers: { name: 'Пепельный дождь из углей', n: 120, col: 0xff8a30, a: 0.9, vx: 40, vy: -70, size: [2, 3], wob: 50, veil: [0x3a0a00, 0.18], add: true },
-  leaves: { name: 'Ветер срывает рыжую листву', n: 60, col: 0xc0642a, a: 0.9, vx: -260, vy: 120, size: [4, 7], wob: 60, veil: [0x302010, 0.08] },
-  fog:    { name: 'С болот ползёт туман', n: 0, veil: [0xa8b8a0, 0.32] },
-  sand:   { name: 'Поднимается песчаная буря', n: 240, col: 0xe0b070, a: 0.6, vx: -900, vy: 40, len: 18, w: 2, wob: 30, veil: [0xc08a40, 0.38] },
-  glass:  { name: 'Ветер несёт стеклянную пыль', n: 150, col: 0xd8f4ff, a: 0.9, vx: -520, vy: 30, size: [1, 3], wob: 20, veil: [0x80b0d0, 0.12], add: true },
-  eclipse:{ name: 'Солнце меркнет: затмение', n: 80, col: 0xffc060, a: 0.7, vx: 0, vy: -40, size: [1, 3], wob: 30, veil: [0x100808, 0.45], add: true },
+  rain:   { title: 'дождь', name: 'Начинается дождь', n: 170, col: 0x9ab4d0, a: 0.55, vx: -120, vy: 1300, len: 26, w: 2, veil: [0x20304a, 0.22] },
+  storm:  { title: 'гроза', name: 'Гроза над Пределом', n: 200, col: 0xb8a0ff, a: 0.6, vx: -260, vy: 1500, len: 30, w: 2, veil: [0x140a24, 0.32], flash: 0xd8c8ff },
+  snow:   { title: 'метель', name: 'Метель на перевале', n: 220, col: 0xffffff, a: 0.85, vx: -340, vy: 160, size: [2, 5], wob: 40, veil: [0xc8d8f0, 0.18] },
+  ash:    { title: 'пеплопад', name: 'С неба падает пепел', n: 170, col: 0x9a8a80, a: 0.8, vx: -60, vy: 90, size: [2, 4], wob: 30, veil: [0x401810, 0.2], ember: 0.18 },
+  embers: { title: 'огненный дождь', name: 'Пепельный дождь из углей', n: 120, col: 0xff8a30, a: 0.9, vx: 40, vy: -70, size: [2, 3], wob: 50, veil: [0x3a0a00, 0.18], add: true },
+  leaves: { title: 'листопад', name: 'Ветер срывает рыжую листву', n: 60, col: 0xc0642a, a: 0.9, vx: -260, vy: 120, size: [4, 7], wob: 60, veil: [0x302010, 0.08] },
+  fog:    { title: 'туман', name: 'С болот ползёт туман', n: 0, veil: [0xa8b8a0, 0.32] },
+  sand:   { title: 'песчаная буря', name: 'Поднимается песчаная буря', n: 240, col: 0xe0b070, a: 0.6, vx: -900, vy: 40, len: 18, w: 2, wob: 30, veil: [0xc08a40, 0.38] },
+  glass:  { title: 'стеклянная буря', name: 'Ветер несёт стеклянную пыль', n: 150, col: 0xd8f4ff, a: 0.9, vx: -520, vy: 30, size: [1, 3], wob: 20, veil: [0x80b0d0, 0.12], add: true },
+  eclipse:{ title: 'затмение', name: 'Солнце меркнет: затмение', n: 80, col: 0xffc060, a: 0.7, vx: 0, vy: -40, size: [1, 3], wob: 30, veil: [0x100808, 0.45], add: true },
 };
 const BY_BIOME = {
   forest: ['rain', 'leaves'], swamp: ['fog', 'rain'], mountains: ['snow'], ash: ['ash', 'embers'], edge: ['storm'],
@@ -33,7 +34,7 @@ export class Weather {
     const W = this.s.scale.width, H = this.s.scale.height;
     this.p = Array.from({ length: K.n }, () => ({ x: Math.random() * W, y: Math.random() * H, r: K.size ? K.size[0] + Math.random() * (K.size[1] - K.size[0]) : 0, ph: Math.random() * 7, sp: 0.7 + Math.random() * 0.6, e: K.ember && Math.random() < K.ember }));
     this.veil.setFillStyle(K.veil[0], 0);
-    this.s.floatText?.(this.s.hero.x, this.s.hy - 320, K.name, '#d8e4ff', 22);
+    bus.emit('toast', `Надвигается ${K.title}`);
   }
   stop() { this.cur = null; this.p = []; this.g.clear(); this.ga.clear(); this.veil.setAlpha(0); }
   // biomeId — текущий край; inside — в подземелье

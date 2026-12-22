@@ -51,6 +51,22 @@ function sanitizeState(st) {
 }
 const broadcast = (msg, except) => { const s = JSON.stringify(msg); for (const ws of peers.keys()) if (ws !== except && ws.readyState === 1) ws.send(s); };
 
+// ---- арена: подбор пар, пересылка боя, таблица лидеров ----
+import { writeFile } from 'node:fs/promises';
+const BOARD_FILE = join(fileURLToPath(new URL('.', import.meta.url)), 'arena-board.json');
+let board = { pvp: {}, bots: {} };
+try { board = { pvp: {}, bots: {}, ...JSON.parse(await readFile(BOARD_FILE, 'utf8')) }; } catch (e) { /* пусто */ }
+let boardDirty = false;
+setInterval(() => { if (boardDirty) { boardDirty = false; writeFile(BOARD_FILE, JSON.stringify(board)).catch(() => {}); } }, 10000);
+const topOf = (m) => Object.values(board[m]).sort((a, b) => b.best - a.best || b.wins - a.wins).slice(0, 30);
+const arenaQ = []; // ожидающие соперника: { ws, me, info }
+const cleanInfo = (i) => ({ pid: clean(i?.pid, 24), n: clean(i?.n, 24), c: clean(i?.c, 16), l: Math.max(1, Math.min(999, i?.l | 0)), camp: i?.camp === 2 ? 2 : 1, g: sanitizeState({ g: i?.g })?.g || {} });
+function arenaLeave(ws) { const i = arenaQ.findIndex((q) => q.ws === ws); if (i >= 0) arenaQ.splice(i, 1); }
+function arenaEnd(me, why) {
+  const foe = me.foe; me.foe = null;
+  if (foe && foe.readyState === 1) { const fm = peers.get(foe); if (fm) fm.foe = null; foe.send(JSON.stringify({ t: 'ar', gone: why || 1 })); }
+}
+
 wss.on('connection', (ws) => {
   const me = { id: Math.random().toString(36).slice(2, 12), st: null, last: Date.now(), chatAt: 0 };
   peers.set(ws, me);
@@ -63,6 +79,43 @@ wss.on('connection', (ws) => {
       me.st = sanitizeState(d.st);
       if (me.st) broadcast({ t: 'state', id: me.id, st: me.st }, ws);
     }
+    if (d.t === 'ar_q') {
+      arenaLeave(ws); arenaEnd(me, 1);
+      const info = cleanInfo(d.info);
+      const j = arenaQ.findIndex((q) => q.ws !== ws && q.info.camp === info.camp && q.ws.readyState === 1 && q.info.pid !== info.pid);
+      if (j >= 0) {
+        const o = arenaQ.splice(j, 1)[0];
+        const bi = Math.floor(Math.random() * 5);
+        me.foe = o.ws; o.me.foe = ws;
+        ws.send(JSON.stringify({ t: 'ar_go', foe: o.info, side: 1, bi }));
+        o.ws.send(JSON.stringify({ t: 'ar_go', foe: info, side: 0, bi }));
+      } else arenaQ.push({ ws, me, info });
+      return;
+    }
+    if (d.t === 'ar_x') { arenaLeave(ws); arenaEnd(me, 1); return; }
+    if (d.t === 'ar') {
+      const f = me.foe;
+      if (f && f.readyState === 1) {
+        const o = { t: 'ar' };
+        if (d.s && typeof d.s === 'object') o.s = { x: Number(d.s.x) || 0, y: Number(d.s.y) || 0, f: d.s.f === -1 ? -1 : 1, a: d.s.a | 0, hp: Math.max(0, Math.min(1, Number(d.s.hp) || 0)) };
+        if (typeof d.hit === 'number') o.hit = Math.max(0, Math.min(0.5, d.hit));
+        if (d.dead) o.dead = 1;
+        f.send(JSON.stringify(o));
+      }
+      if (d.dead) { const fm = peers.get(f); me.foe = null; if (fm) fm.foe = null; }
+      return;
+    }
+    if (d.t === 'ar_win') {
+      const m = d.mode === 'pvp' ? 'pvp' : 'bots';
+      // за PvP победу засчитываем, только если этот игрок и правда сейчас дрался (соперник сдался или умер)
+      const pid = clean(d.pid, 24); if (!pid) return;
+      const lvl = Math.max(1, Math.min(999, d.lvl | 0));
+      const r = board[m][pid] || { n: '', c: '', best: 0, wins: 0 };
+      r.n = clean(d.n, 24) || r.n; r.c = clean(d.c, 16) || r.c; r.wins += 1; r.best = Math.max(r.best, lvl); r.at = Date.now();
+      board[m][pid] = r; boardDirty = true;
+      return;
+    }
+    if (d.t === 'ar_top') { ws.send(JSON.stringify({ t: 'ar_top', pvp: topOf('pvp'), bots: topOf('bots') })); return; }
     if (d.t === 'chat' && d.m) {
       if (Date.now() - me.chatAt < 700) return; // не чаще пары сообщений в секунду
       me.chatAt = Date.now();
@@ -70,7 +123,7 @@ wss.on('connection', (ws) => {
       broadcast({ t: 'chat', id: me.id, m }, ws);
     }
   });
-  ws.on('close', () => { peers.delete(ws); broadcast({ t: 'leave', id: me.id, online: peers.size }); });
+  ws.on('close', () => { arenaLeave(ws); arenaEnd(me, 2); peers.delete(ws); broadcast({ t: 'leave', id: me.id, online: peers.size }); });
 });
 // молчащих больше минуты отключаем
 setInterval(() => { const now = Date.now(); for (const [ws, p] of peers) if (now - p.last > 60000) ws.terminate(); }, 15000);

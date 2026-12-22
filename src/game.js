@@ -4,6 +4,7 @@ import { VIEW_H, GROUND_TOP, LANE_TOP, LANE_BOT, SEG, VILLAGE_W, BIOMES, MONSTER
 import { CLASSES } from './classes.js';
 import { Weather } from './weather.js';
 import { Obstacles } from './obstacles.js';
+import { Arena } from './arena.js';
 import { RARITY, makeItem, UNIQUES, rollRarity, EPOCH_BY_ID, SLOTS, setLootBiome, setLootDiff } from './items.js';
 import { buildTextures } from './tex.js';
 import { Rig, Puppet } from './rig.js';
@@ -130,6 +131,7 @@ export class GameScene extends Phaser.Scene {
     BIOMES.forEach((B, vi) => this.buildVillage(vi));
     this.buildBiomeDecor();
     this.portals = []; this.buildPortals();
+    this.arena = new Arena(this);
     this.obs = new Obstacles(this);
     this.time.delayedCall(50, () => this.placeBackPortal());
 
@@ -182,7 +184,7 @@ export class GameScene extends Phaser.Scene {
   // герой: цельный спрайт класса (как у торговцев), иначе кукла
   heroRig(x, y, cls) {
     const k = `herosp_${cls}`;
-    return this.textures.exists(k) ? new Puppet(this, x, y, k, 262, { facesLeft: false }) : new Rig(this, x, y, cls, 1.12);
+    return this.textures.exists(k) ? new Puppet(this, x, y, k, 262, { facesLeft: false, walk: true }) : new Rig(this, x, y, cls, 1.12);
   }
   makeHero(x, y) {
     this.hero = this.heroRig(x, y, H.s.cls);
@@ -368,7 +370,7 @@ export class GameScene extends Phaser.Scene {
   heroKey() { const t = this.heroTier(), k = `herosp_${H.s.cls}${t ? `_${t}` : ''}`; return this.textures.exists(k) ? k : `herosp_${H.s.cls}`; }
   applyGear() {
     const r = this.hero;
-    if (r instanceof Puppet) { const k = this.heroKey(); if (r.img.texture.key !== k && this.textures.exists(k)) { r.setKey(k, 262); this.ringFx?.(r.x, r.y - 120, 0xffe08a, 200); } }
+    if (r instanceof Puppet) { const k = this.heroKey(); if ((r.baseKey || r.img.texture.key) !== k && this.textures.exists(k)) { r.setKey(k, 262); this.ringFx?.(r.x, r.y - 120, 0xffe08a, 200); } }
     this.myGear = this.gearKeys(H.s.equip);
     this.dressRig(r, this.myGear);
     this.refreshProcs();
@@ -394,7 +396,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   // ---------- мультиплеер: отправка своего состояния и отрисовка чужих героев ----------
-  landKey() { return (CAMP === 2 ? 'c2:' : '') + (this.area ? this.area.id : 'm'); }
+  landKey() { if (this.arena?.on) return `arena:${Math.random()}`; return (CAMP === 2 ? 'c2:' : '') + (this.area ? this.area.id : 'm'); }
   netTick(dt) {
     const s = H.s, hero = this.hero;
     if (!hero) return;
@@ -440,7 +442,7 @@ export class GameScene extends Phaser.Scene {
 
   // ---------- портал в деревню (как свиток в Diablo) ----------
   townPortal() {
-    if (G.paused || this.recall || this.warping) return;
+    if (G.paused || this.recall || this.warping || this.arena?.on) return;
     const s = H.s, hero = this.hero;
     if (inVillage(hero.x) && !this.area) { bus.emit('toast', 'Вы уже в деревне.'); return; }
     const bi = biomeOf(hero.x);
@@ -891,7 +893,7 @@ export class GameScene extends Phaser.Scene {
     hero.root.y = this.hy; hero.root.setDepth(this.hy); hero.root.setScale(depthScale(this.hy));
     if (hero instanceof Puppet) hero.jumpY = this.jumpY; else hero.body.y = this.jumpY;
     hero.update(dt, speed);
-    s.x = hero.x; s.y = this.hy;
+    if (!this.arena?.on) { s.x = hero.x; s.y = this.hy; }
 
     // регенерация, усиления
     this.stk.tick(dt);
@@ -929,11 +931,12 @@ export class GameScene extends Phaser.Scene {
     this.updateProjectiles(dt);
     this.updateZones(dt);
     this.updateLoot(dt);
-    this.updateSpawns(dt);
+    if (!this.arena?.on) this.updateSpawns(dt);
+    this.arena?.update(dt);
     this.updateNpcs(dt);
     this.corpses = this.corpses.filter((c) => { c.t -= dt; if (c.t <= 0) { c.g?.destroy(); return false; } return true; });
 
-    if (s.hp <= 0) return this.heroDeath();
+    if (s.hp <= 0) return this.arena?.on ? this.arena.lose() : this.heroDeath();
     this.musT = (this.musT || 0) + dt;
     if (this.musT > 0.5) {
       this.musT = 0;
@@ -955,6 +958,7 @@ export class GameScene extends Phaser.Scene {
 
   // Границы движения: конец дороги, босс, завал
   limitX() {
+    if (this.arena?.on) return this.arena.maxX();
     const s = H.s, x = this.hero.x;
     if (this.area) {
       const A = this.area, spot = BOSS_AT[A.bi];
@@ -974,6 +978,7 @@ export class GameScene extends Phaser.Scene {
     return WORLD_LEN - 100;
   }
   minX() {
+    if (this.arena?.on) return this.arena.minX();
     if (this.area) return this.area.x0 + 60;
     const x = this.hero.x, bi = biomeOf(x);
     if (EXIT[bi] !== 'm' && x >= wallX(bi)) return wallX(bi) + 90;
@@ -1175,6 +1180,7 @@ export class GameScene extends Phaser.Scene {
 
   hitEnemy(e, dmg, o = {}) {
     if (e.hp <= 0) return;
+    if (e.net) { this.arena.hitNet(e, Math.max(1, Math.round(dmg))); return; }
     dmg = Math.max(1, Math.round(dmg * (1 + (e.vuln || 0))));
     e.hp -= dmg;
     if (!o.quiet) e.rig.flash(o.freeze ? 0x9fe0ff : 0xffffff);
@@ -1228,6 +1234,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   killEnemy(e) {
+    if (e.def.arena) { this.arena.win(); return; }
     e.rig.die(); e.bar.destroy(); sfx.kill();
     this.procEvent('kill', e); this.stk.add('kill');
     const s = H.s, C = cls();
@@ -1308,6 +1315,7 @@ export class GameScene extends Phaser.Scene {
     const hero = this.hero;
     for (const e of this.enemies) {
       if (e.hp <= 0) continue;
+      if (e.net) { this.arena.netFoe(e, dt); this.drawBar(e); continue; }
       e.dots = e.dots.filter((d) => {
         d.t -= dt; d.acc = (d.acc || 0) + d.dps * dt;
         if (d.acc >= 1) { const n = Math.floor(d.acc); d.acc -= n; e.hp -= n; this.floatText(e.x, e.y - 180 * e.def.scale, num(n), d.col, 18); this.drawBar(e); if (e.hp <= 0) this.killEnemy(e); }
@@ -1365,6 +1373,7 @@ export class GameScene extends Phaser.Scene {
             if (tgt.hero) {
               if (this.jumpY > -80) {
                 this.hitHero(e.dmg, e);
+                if (e.def.boss) this.cameras.main.shake(140, 0.002); // удар босса — лёгкая дрожь
                 const kc = e.def.knock === true ? 0.25 : e.def.knock || 0;
                 if (kc && Math.random() < kc) this.knockDown(dir);
               }
@@ -1581,7 +1590,7 @@ export class GameScene extends Phaser.Scene {
         const sp = this.add.image(tx, ty + 20, key).setOrigin(0.5, 1).setDepth(ty + 10).setScale(a.sc || 0.7, 0.05);
         this.tweens.add({ targets: sp, scaleY: a.sc || 0.7, duration: 140, ease: 'Back.easeOut', onComplete: () => this.tweens.add({ targets: sp, alpha: 0, delay: 600, duration: 400, onComplete: () => sp.destroy() }) });
       }
-      this.ringFx(tx, ty, a.c, 160); this.cameras.main.shake(160, 0.006); sfx.hit(true);
+      this.ringFx(tx, ty, a.c, 160); this.cameras.main.shake(160, 0.0025); sfx.hit(true);
       const hx = this.hero.x, hy = this.hy;
       const inside = ((hx - tx) / RX) ** 2 + ((hy - ty) / RY) ** 2 <= 1 && this.jumpY > -60;
       if (inside && e.hp > 0) { this.hitHero(e.dmg * 1.4, e); this.knockDown(Math.sign(hx - tx) || 1); }

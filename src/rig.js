@@ -124,6 +124,7 @@ export class Rig {
   update(dt, moving) {
     if (this.dead) return;
     this.t += dt;
+    if (this.frozen) return; // сбит ловушкой: положение задаёт твин
     const s = Math.min(1, moving / 160);
     if (moving > 5) this.walkPhase += dt * (6 + moving * 0.03);
     const p = this.walkPhase;
@@ -178,6 +179,54 @@ const lerp = (a, b, t) => a + (b - a) * t;
 
 // Цельный спрайт (монстры, жители): дыхание, шаг, выпад, взмах, падение.
 // Арт нарисован лицом влево; flipDefault=true значит «смотрит влево».
+
+// ---- процедурная ходьба: 8 кадров деформации цельного спрайта (ноги, таз, плечи) ----
+const WALK_N = 8, WALK_PAD = 30;
+export function walkFrames(scene, key) {
+  const wk = `${key}__walk`;
+  if (scene.textures.exists(wk)) return wk;
+  const src = scene.textures.get(key).getSourceImage();
+  const W = src.width, H = src.height, FW = W + WALK_PAD * 2, FH = H + WALK_PAD * 2;
+  const c0 = document.createElement('canvas'); c0.width = W; c0.height = H;
+  const g0 = c0.getContext('2d', { willReadFrequently: true }); g0.drawImage(src, 0, 0);
+  const S = g0.getImageData(0, 0, W, H).data;
+  const hip = Math.floor(H * 0.57), foot = Math.floor(H * 0.99);
+  // середина тела на уровне бёдер
+  let sx = 0, n = 0; for (let x = 0; x < W; x++) if (S[(hip * W + x) * 4 + 3] > 40) { sx += x; n++; }
+  const midHip = n ? sx / n : W / 2;
+  const out = document.createElement('canvas'); out.width = FW * WALK_N; out.height = FH;
+  const go = out.getContext('2d'); const D = go.createImageData(FW * WALK_N, FH); const O = D.data;
+  for (let i = 0; i < WALK_N; i++) {
+    const ph = (2 * Math.PI * i) / WALK_N, sn = Math.sin(ph), cs = Math.cos(ph);
+    const sway = 5 * sn, bob = 4 * Math.abs(sn) - 2;
+    for (let py = 0; py < FH; py++) {
+      const Y = py - WALK_PAD;
+      const t = Math.min(1, Math.max(0, (Y - hip) / (foot - hip)));
+      const up = Math.min(1, Math.max(0, (hip - Y) / hip));
+      const counter = -6 * sn * Math.pow(up, 1.5);
+      for (let px = 0; px < FW; px++) {
+        const X = px - WALK_PAD;
+        const side = X < midHip ? -1 : 1;
+        const dx = 16 * sn * side * t;
+        const lift = Math.max(0, cs * side) * 12 * t * t;
+        const tilt = Y > hip * 0.7 ? 0.035 * sn * (X - midHip) * (1 - t) : 0;
+        const fx = X - dx - sway * (1 - up) - counter, fy = Y + lift + bob * (1 - t) - tilt;
+        const x0 = Math.floor(fx), y0 = Math.floor(fy);
+        if (x0 < 0 || y0 < 0 || x0 >= W - 1 || y0 >= H - 1) continue;
+        const ax = fx - x0, ay = fy - y0, o = (py * FW * WALK_N + i * FW + px) * 4;
+        const i00 = (y0 * W + x0) * 4, i10 = i00 + 4, i01 = i00 + W * 4, i11 = i01 + 4;
+        for (let ch = 0; ch < 4; ch++) {
+          O[o + ch] = (S[i00 + ch] * (1 - ax) + S[i10 + ch] * ax) * (1 - ay) + (S[i01 + ch] * (1 - ax) + S[i11 + ch] * ax) * ay;
+        }
+      }
+    }
+  }
+  go.putImageData(D, 0, 0);
+  const tex = scene.textures.addCanvas(wk, out);
+  for (let i = 0; i < WALK_N; i++) tex.add(i, 0, i * FW, 0, FW, FH);
+  return wk;
+}
+
 export class Puppet {
   constructor(scene, x, y, key, height, opts = {}) {
     this.scene = scene;
@@ -191,8 +240,11 @@ export class Puppet {
     this.facesLeft = opts.facesLeft !== false;
     this.facing = -1; this.t = Math.random() * 6; this.walk = 0; this.action = null; this.dead = false;
     this.fly = !!opts.fly; this.tintAll = opts.tint || null;
+    this.baseKey = key; this.walkKey = null;
+    if (opts.walk) this.makeWalk();
     this.applyFlip();
   }
+  makeWalk() { try { this.walkKey = walkFrames(this.scene, this.baseKey); } catch (e) { this.walkKey = null; } this.walkFrame = -1; }
   get x() { return this.root.x; } set x(v) { this.root.x = v; }
   get y() { return this.root.y; } set y(v) { this.root.y = v; }
   applyFlip() { this.img.scaleX = this.k * (this.facesLeft ? -this.facing : this.facing); }
@@ -200,6 +252,7 @@ export class Puppet {
   setKey(key, height) {
     const src = this.scene.textures.get(key).getSourceImage();
     this.k = height / src.height; this.img.setTexture(key); this.img.setScale(this.k); this.applyFlip();
+    this.baseKey = key; if (this.walkKey) this.makeWalk();
     this.shadow.setScale(Math.max(1, (src.width * this.k) / 90), 1.2);
   }
   face(d) { if (d && d !== this.facing && !this.dead) { this.facing = d; this.applyFlip(); } }
@@ -220,6 +273,16 @@ export class Puppet {
     if (moving > 5) this.walk += dt * (5 + moving * 0.03);
     let bob = Math.abs(Math.sin(this.walk)) * 8 * s;
     let rot = Math.sin(this.walk) * 0.05 * s;
+    // кадры ходьбы: при движении — деформированные кадры, в покое — исходный спрайт
+    if (this.walkKey) {
+      const f = moving > 20 && !this.action ? Math.floor((((this.walk % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI)) / (2 * Math.PI) * WALK_N) % WALK_N : -1;
+      if (f !== this.walkFrame) {
+        this.walkFrame = f;
+        if (f < 0) this.img.setTexture(this.baseKey).setOrigin(0.5, 1);
+        else { const src = this.scene.textures.get(this.baseKey).getSourceImage(); this.img.setTexture(this.walkKey, f).setOrigin(0.5, 1 - WALK_PAD / (src.height + WALK_PAD * 2)); }
+      }
+      if (f >= 0) { bob *= 0.35; rot *= 0.3; }
+    }
     let sx = 1, sy = 1 + Math.sin(this.t * 2.2) * 0.015 * (1 - s);
     let lunge = 0;
     const a = this.action;
