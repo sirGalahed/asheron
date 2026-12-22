@@ -37,6 +37,8 @@ function start() {
     scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH, width: Math.min(w, 2400), height: VIEW_H },
     render: { antialias: true, roundPixels: false },
     input: { activePointers: 2 },
+    // не больше 60 кадров даже на экранах 120/144 Гц
+    fps: { target: 60, limit: 60 },
     scene: [GameScene],
   });
   window.__game = game;

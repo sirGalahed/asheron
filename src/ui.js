@@ -6,7 +6,7 @@ import { BIOMES, SECRETS, diffName, DIFFS, MAX_DIFF, CAMP, VICTORY_TEXT } from '
 import { randomName, cleanName } from './names.js';
 import { perksFor } from './perks.js';
 import { NET, sendChat, player, savePlayer } from './net.js';
-import { H, bus, stats, learnedSkills, skillIds, skillDefOf, canRank, canExt, canPerk, respec, respecRefund, spentPoints, equip, unequip, repairCost, refreshShop, save, BAG_SIZE, sellPrice, canEquip } from './state.js';
+import { num, H, bus, stats, learnedSkills, skillIds, skillDefOf, canRank, canExt, canPerk, respec, respecRefund, spentPoints, equip, unequip, repairCost, refreshShop, save, BAG_SIZE, sellPrice, canEquip } from './state.js';
 import { itemIcon, skillIcon, ART } from './tex.js';
 import { G } from './game.js';
 import { toggleSound, soundOn, toggleMusic, musicOnNow, sfx } from './audio.js';
@@ -298,8 +298,8 @@ const landName = (id) => LAND_NAMES[id] || id;
 function itemCard(it, actions = '') {
   const R = RARITY[it.rarity], broken = it.dur <= 0;
   return `<div class="card r${it.rarity}">
-    <div class="ct"><img src="${itemIcon(it)}" alt=""><div><b style="color:${R.color}">${esc(it.name)}</b><span>${R.name} · ${it.style ? STYLE_NAMES[it.style] : SLOT_NAMES[it.slot]} · ур. ${it.ilvl}</span></div></div>
-    <p>${it.slot === 'weapon' ? `Урон: <b>${it.min}–${it.max}</b>` : `Броня: <b>${it.armor}</b>`}</p>
+    <div class="ct"><img src="${itemIcon(it)}" alt=""><div><b style="color:${R.color}">${esc(it.name)}</b><span>${R.name} · ${it.style ? STYLE_NAMES[it.style] : SLOT_NAMES[it.slot]} · ур. ${it.ilvl}${it.df ? ` · <i class="idf">${esc(diffName(it.df))}</i>` : ''}</span></div></div>
+    <p>${it.slot === 'weapon' ? `Урон: <b>${num(it.min)}–${num(it.max)}</b>` : `Броня: <b>${num(it.armor)}</b>`}</p>
     ${affixLines(it)}
     <p class="${broken ? 'bad' : 'dim'}">Прочность: ${it.dur} / ${it.maxDur}${broken ? ' — сломан, не действует' : ''}</p>
     ${!canEquip(it) ? `<p class="bad">${CLASSES[H.s.cls].name} не носит щит</p>` : cmp(it)}
@@ -334,7 +334,7 @@ export function openInventory() {
         ${slot('helm')}${slot('weapon')}${slot('chest')}${slot('gloves')}${hasShield ? slot('shield') : '<div class="eq e-shield"></div>'}${slot('boots')}
         <div class="fig">${invPortrait ? `<img src="${invPortrait}" alt="Герой">` : ''}</div>
         <div class="st2">
-          <span>❤ <b>${st.maxHp}</b></span><span>✦ <b>${st.maxMana}</b></span><span>⚔ <b>${st.min}–${st.max}</b></span><span>⛨ <b>${st.armor}</b></span><span>Сопр. <b>${Math.round(st.res * 100)}%</b></span><span>Крит <b>${Math.round(st.crit * 100)}%</b></span>${st.dmgMul > 1 ? `<span>Урон <b>+${Math.round((st.dmgMul - 1) * 100)}%</b></span>` : ''}${st.cdr ? `<span>Перезар. <b>−${Math.round(st.cdr * 100)}%</b></span>` : ''}
+          <span>❤ <b>${st.maxHp}</b></span><span>✦ <b>${st.maxMana}</b></span><span>⚔ <b>${num(st.min)}–${num(st.max)}</b></span><span>⛨ <b>${num(st.armor)}</b></span><span>Сопр. <b>${Math.round(st.res * 100)}%</b></span><span>Крит <b>${Math.round(st.crit * 100)}%</b></span>${st.dmgMul > 1 ? `<span>Урон <b>+${Math.round((st.dmgMul - 1) * 100)}%</b></span>` : ''}${st.cdr ? `<span>Перезар. <b>−${Math.round(st.cdr * 100)}%</b></span>` : ''}
           <span class="pages">${CAMP === 2 ? 'Таблички' : 'Записки'}: ${s.pages.length}/${SECRETS.length}${s.pages.length ? ' · <button class="link" id="readp">читать</button>' : ''}</span>
         </div>
       </div>
@@ -404,7 +404,7 @@ export function openShop() {
   const sellSum = sellable.reduce((a, it) => a + sellPrice(it), 0);
   const body = shopTab === 'buy' ? `
       <div class="shoplist">${s.shop.map((it, i) => `
-        <button class="srow r${it.rarity} ${selected?.it === it ? 'on' : ''}" data-shop="${i}"><img src="${itemIcon(it)}" alt=""><span><b style="color:${RARITY[it.rarity].color}">${esc(it.name)}</b><small>${SLOT_NAMES[it.slot]} · ${it.slot === 'weapon' ? `урон ${it.min}–${it.max}` : `броня ${it.armor}`}${Object.keys(it.aff || {}).length ? ' · ★' : ''}</small></span><em class="${s.gold >= it.price ? '' : 'bad'}">${it.price} зол.</em></button>`).join('') || '<p class="hint">Всё распродано. Загляните после следующего похода.</p>'}</div>
+        <button class="srow r${it.rarity} ${selected?.it === it ? 'on' : ''}" data-shop="${i}"><img src="${itemIcon(it)}" alt=""><span><b style="color:${RARITY[it.rarity].color}">${esc(it.name)}</b><small>${SLOT_NAMES[it.slot]} · ${it.slot === 'weapon' ? `урон ${num(it.min)}–${num(it.max)}` : `броня ${num(it.armor)}`}${Object.keys(it.aff || {}).length ? ' · ★' : ''}</small></span><em class="${s.gold >= it.price ? '' : 'bad'}">${it.price} зол.</em></button>`).join('') || '<p class="hint">Всё распродано. Загляните после следующего похода.</p>'}</div>
       <div class="pots">${pot('hp', 'Зелье лечения')}${pot('mana', 'Зелье маны')}</div>`
     : `
       <div class="sellbar">
@@ -413,7 +413,7 @@ export function openShop() {
         <button id="sellall" ${sellable.length ? '' : 'disabled'}>Продать всё · ${sellable.length} шт. · ${sellSum} зол.</button>
       </div>
       <div class="shoplist">${s.bag.map((it, i) => `
-        <div class="srow r${it.rarity} ${selected?.it === it ? 'on' : ''}"><button class="sinfo" data-bag="${i}"><img src="${itemIcon(it)}" alt=""><span><b style="color:${RARITY[it.rarity].color}">${esc(it.name)}</b><small>${SLOT_NAMES[it.slot]} · ${it.slot === 'weapon' ? `урон ${it.min}–${it.max}` : `броня ${it.armor}`}${it.dur <= 0 ? ' · сломан' : ''}</small></span></button><button class="sell" data-sell="${i}">Продать · ${sellPrice(it)}</button></div>`).join('') || '<p class="hint">Сумка пуста.</p>'}</div>`;
+        <div class="srow r${it.rarity} ${selected?.it === it ? 'on' : ''}"><button class="sinfo" data-bag="${i}"><img src="${itemIcon(it)}" alt=""><span><b style="color:${RARITY[it.rarity].color}">${esc(it.name)}</b><small>${SLOT_NAMES[it.slot]} · ${it.slot === 'weapon' ? `урон ${num(it.min)}–${num(it.max)}` : `броня ${num(it.armor)}`}${it.dur <= 0 ? ' · сломан' : ''}</small></span></button><button class="sell" data-sell="${i}">Продать · ${sellPrice(it)}</button></div>`).join('') || '<p class="hint">Сумка пуста.</p>'}</div>`;
   const html = `
     <header><h2>${esc(name)}</h2><span class="pts">${s.gold} зол.</span><button data-close class="x" aria-label="Закрыть">✕</button></header>
     <div class="tabs"><button class="${shopTab === 'buy' ? 'on' : ''}" data-tab="buy">Купить</button><button class="${shopTab === 'sell' ? 'on' : ''}" data-tab="sell">Продать <small>${s.bag.length}</small></button></div>
@@ -475,17 +475,20 @@ function openWaypoint() {
 
 // ---------- статуя Судии: сложность ----------
 function openStatue() {
-  const s = H.s, cur = s.diff || 0, top = Math.max(s.maxDiff || 0, cur);
+  const s = H.s, cur = s.diff || 0;
+  // Кошмар открыт всем героям сразу; дальше — после прохождения предыдущей сложности
+  const top = Math.max(s.maxDiff || 0, cur, 1);
   const m = open('wp', `
-    <header><h2>Статуя Судии</h2><button data-close class="x" aria-label="Закрыть">✕</button></header>
+    <header><h2>Статуя Судии</h2><button data-close class="xx" aria-label="Закрыть">✕</button></header>
     <p class="sub">Каменный судия держит весы. Положите ладонь на чашу — и мир станет таким, каким вы его выдержите.</p>
-    <div class="wps">${DIFFS.map((n, i) => {
+    <div class="diffs">${DIFFS.map((n, i) => {
       const open = i <= top, p = s.dprog?.[i];
       const info = i === cur ? 'Сейчас' : !open ? 'Откроется, когда пройдёте путь на прошлой сложности' : p ? `Боссов повержено: ${p.bosses.length}/5` : 'Путь с начала';
-      return `<button class="wp ${i === cur ? 'on' : ''}" data-d="${i}" ${open && i !== cur ? '' : 'disabled'}><b>${esc(n)}</b><small>${info}</small></button>`;
+      const ico = ART()[`ico_diff_${i}`];
+      return `<button class="dif ${i === cur ? 'cur' : ''}" data-d="${i}" ${open ? '' : 'disabled'}>${ico ? `<img src="${ico}" alt="">` : '<span class="dph"></span>'}<span class="dt"><b>${esc(n)}</b><small>${info}</small></span></button>`;
     }).join('')}</div>
     <p class="hint">Уровень, вещи и навыки остаются. Прогресс каждой сложности хранится отдельно. Сложность общая для всех кампаний героя.</p>`);
-  m.querySelectorAll('[data-d]').forEach((b) => (b.onclick = () => { forceClose(); G.scene.newCycle(+b.dataset.d); }));
+  m.querySelectorAll('[data-d]').forEach((b) => (b.onclick = () => { forceClose(); if (+b.dataset.d !== cur) G.scene.newCycle(+b.dataset.d); }));
 }
 
 // ---------- диалог / записки ----------

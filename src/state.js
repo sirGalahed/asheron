@@ -2,7 +2,7 @@ import { CLASS_BUFF, RES_CAP } from './buffs.js';
 import { applyPerks } from './perks.js';
 // Состояние героя, сохранение, характеристики.
 import { CLASSES, MAX_RANK, MAX_EXT } from './classes.js';
-import { SLOTS, makeItem, UNIQUE_BY_ID, setUid, getUid, itemPower } from './items.js';
+import { SLOTS, makeItem, UNIQUE_BY_ID, setUid, getUid, itemPower, setLootDiff } from './items.js';
 import { villageX } from './world.js';
 
 const SAVE_KEY = 'asheron-save-v2';
@@ -65,6 +65,14 @@ export function xpNeed(l) { return Math.round(80 * Math.pow(l, 1.75)); } // ме
 // Свойства надетых вещей (кроме сломанных)
 export function equipped(s = H.s) { return SLOTS.map((sl) => s.equip[sl]).filter((it) => it && it.dur > 0); }
 
+// короткая запись больших чисел: 12 400 → 12 400, 1 250 000 → 1,25 млн
+export function num(v) {
+  v = Math.round(v); const a = Math.abs(v);
+  if (a < 100000) return String(v);
+  const U = [[1e15, 'квдр'], [1e12, 'трлн'], [1e9, 'млрд'], [1e6, 'млн'], [1e3, 'тыс']];
+  for (const [d, n] of U) if (a >= d) { const x = v / d; return `${x >= 100 ? Math.round(x) : x.toFixed(x >= 10 ? 1 : 2).replace('.', ',')} ${n}`; }
+  return String(v);
+}
 export function stats(s = H.s) {
   const C = CLASSES[s.cls];
   let armor = 0, min = 2, max = 4;
@@ -158,6 +166,7 @@ export function repairCost(it) { return Math.ceil((it.maxDur - it.dur) * (0.4 + 
 export function refreshShop(vi, s = H.s) {
   const C = cls(s);
   const ilvl = Math.max(1, s.level);
+  setLootDiff(s.diff || 0);
   s.shop = [];
   for (let i = 0; i < 8; i++) {
     const r = Math.random() < 0.08 ? 3 : Math.random() < 0.3 ? 2 : Math.random() < 0.6 ? 1 : 0;

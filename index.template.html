@@ -14,6 +14,20 @@
 html,body{margin:0;height:100%;background:#120b10;color:var(--ink);font:16px/1.45 var(--fb);overflow:hidden;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none;touch-action:manipulation}
 button{font:inherit;color:inherit;cursor:pointer}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+/* Статуя Судии: сложности */
+.diffs{display:flex;flex-direction:column;gap:6px;margin:8px 0}
+.diffs .dif{display:flex;align-items:center;gap:12px;text-align:left;padding:6px 12px 6px 6px;border:1px solid #4a3418!important;border-radius:6px;background:linear-gradient(#24160e,#120a06)!important;color:#e8d4a8;cursor:pointer;box-shadow:none}
+.diffs .dif img,.diffs .dif .dph{width:56px;height:56px;flex:none;border-radius:6px;object-fit:cover;background:#0a0604;box-shadow:inset 0 0 0 1px #3a2a18}
+.dif .dt{display:flex;flex-direction:column;gap:2px}.dif b{font-size:17px}.dif small{color:#a89878;font-size:12.5px}
+.diffs .dif:hover:not(:disabled){border-color:#c89a48;background:linear-gradient(#3a2414,#1a100a)}
+.diffs .dif:disabled{opacity:.42;cursor:default;filter:grayscale(.7)}
+.diffs .dif.cur{border:2px solid #ffd060!important;background:linear-gradient(#3a2610,#1a1006)!important;box-shadow:0 0 0 1px #6a4810,0 0 14px #ffc04088,inset 0 0 12px #ffc04033}
+.diffs .dif.cur img{box-shadow:0 0 0 2px #ffd060,0 0 10px #ffc040}
+.diffs .dif.cur b{color:#ffe08a}
+button.xx{width:38px;height:38px;flex:none;border:1px solid #c89a48;border-radius:50%;background:radial-gradient(#3a2618,#140c08);color:#ffd88a;font-size:20px;line-height:1;cursor:pointer;box-shadow:0 0 0 2px #1a0e06,0 2px 6px #000a}
+button.xx:hover{color:#fff;border-color:#ffd060}
+.ct .idf{color:#ff7a50;font-style:normal;font-weight:600}
 </style>
 </head>
 <body>

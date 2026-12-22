@@ -188,7 +188,22 @@ export function rollRarity(bonus = 0) {
 }
 
 // cls — класс героя (чтобы падало подходящее оружие)
+// Сила вещей растёт со сложностью так же, как враги: ×64 за ступень (урон оружия и броня).
+// Поэтому даже белые вещи торговца на «Ад V» годятся для «Ад V».
+let lootDiff = 0;
+export const setLootDiff = (d) => (lootDiff = d || 0);
+export const DIFF_POWER = (df) => Math.pow(64, df || 0);
 export function makeItem(ilvl, rarity, slot, cls) {
+  const it = makeItem0(ilvl, rarity, slot, cls);
+  if (lootDiff > 0) {
+    const P = DIFF_POWER(lootDiff);
+    if (it.slot === 'weapon') { it.min = Math.round(it.min * P); it.max = Math.max(it.min + 1, Math.round(it.max * P)); }
+    else it.armor = Math.round(it.armor * P);
+    it.df = lootDiff;
+  }
+  return it;
+}
+function makeItem0(ilvl, rarity, slot, cls) {
   if (rarity === undefined || rarity === null) rarity = rollRarity();
   if (rarity === 4) {
     const ok = (u) => (!u.cls || u.cls === cls.id) && (!slot || u.slot === slot) && (u.slot !== 'shield' || cls.shield);
