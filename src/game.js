@@ -338,7 +338,7 @@ export class GameScene extends Phaser.Scene {
     });
     // статуя Судии: выбор сложности
     {
-      const sx = x0 + VILLAGE_W + 60, key = this.textures.exists(`b_statue_${vi}`) ? `b_statue_${vi}` : 'b_statue';
+      const sx = x0 + VILLAGE_W + 200, key = this.textures.exists(`b_statue_${vi}`) ? `b_statue_${vi}` : 'b_statue';
       const im = this.add.image(sx, by + 2, key).setOrigin(0.5, 1).setDepth(by - 190);
       im.setScale(ART()[key] ? 360 / im.texture.getSourceImage().height : 1);
       const o = { kind: 'statue', vi, name: 'Статуя Судии', x: sx, y: LANE_TOP - 4 };
@@ -537,7 +537,8 @@ export class GameScene extends Phaser.Scene {
       if (A.end === 'exit') {
         const nv = BIOMES[A.bi + 1];
         const gk = this.textures.exists('p_gate_open') ? (H.s.bosses.includes(A.bi) ? 'p_gate_open' : 'p_gate_closed') : 'p_fork';
-        const gp = P({ x: end, iy: UP_Y + 6, ay: LANE_TOP + 20, key: gk, sc: gk === 'p_fork' ? 1 : 1.0, flip: gk !== 'p_fork', name: `${nv ? `Ворота к деревне ${nv.village}` : 'Ворота к краю дороги'}  ▲`, dir: 'up', to: { x: bossX(A.bi) + 330, y: LANE_TOP + 60, A: null }, lh: 440, col: '#ffe08a' });
+        const gp = P({ x: end, iy: LANE_BOT + 34, ay: LANE_BOT - 40, key: gk, sc: gk === 'p_fork' ? 1 : 1.0, flip: gk !== 'p_fork', name: `${nv ? `Ворота к деревне ${nv.village}` : 'Ворота к краю дороги'}  ▲`, dir: 'up', to: { x: bossX(A.bi) + 330, y: LANE_TOP + 60, A: null }, lh: 520, col: '#ffe08a' }); // по нижнему краю дороги
+        if (gk !== 'p_fork') gp.img.setDepth(H.s.bosses.includes(A.bi) ? LANE_TOP - 30 : LANE_BOT + 40);
         if (gk !== 'p_fork') this.gates.push({ bi: A.bi, img: gp.img });
       } else if (A.end === 'dead') {
         const entry = LINKS.find((L) => L.b.road === A.id && L.a.road === 'm');
@@ -581,6 +582,9 @@ export class GameScene extends Phaser.Scene {
     });
   }
   goTo(x, y, A) {
+    if (this.climb?.on) this.climb.leave(x); // телепорт, смерть или новый круг — подъём закончен
+    // за деревней Столпа обычной дороги нет: возвращение с боковых путей — к вратам подъёма
+    if (this.climb?.entrance && !A && x < WORLD_LEN && biomeOf(x) === this.climb.bi() && x > this.climb.villageEnd()) x = this.climb.entrance.x - 90;
     // всё, что лежит на земле, герой забирает с собой
     this.loot.forEach((l) => {
       if (l.kind === 'gold') H.s.gold += l.v;
@@ -1462,7 +1466,7 @@ export class GameScene extends Phaser.Scene {
       }
       let nx = e.x + mx * dt;
       const vi = biomeOf(e.x);
-      const vEnd = villageX(vi) + VILLAGE_W + 80;
+      const vEnd = villageX(vi) + VILLAGE_W + 260;
       if (nx < vEnd && e.x >= vEnd - 1) nx = vEnd; // деревня безопасна
       if (this.sky) nx = this.sky.blockEnemy(e, nx);
       e.x = nx; e.y = clampY(e.y + my * dt);
@@ -1617,6 +1621,7 @@ export class GameScene extends Phaser.Scene {
 
   // Новый круг: сброс боссов и открытых деревень, по желанию — выше сложность. Герой и вещи остаются.
   newCycle(up) {
+    if (this.climb?.on) this.climb.leave(this.hero.x); // после Столпа — обычная механика
     const s = H.s, from = s.diff || 0;
     let to = from;
     if (up === true) to = Math.min(MAX_DIFF, from + 1); else if (typeof up === 'number') to = up;

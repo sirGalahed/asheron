@@ -600,6 +600,14 @@ body:not(.portrait) #hud .btns .ib{width:calc(var(--hw) * .032);height:calc(var(
 .menu .cp span{position:absolute;left:0;right:0;bottom:0;padding:3px 0;background:#000b;font:700 12px var(--fh);color:#e8d8b8}
 .menu .cp.on{border-color:#ffe08a;box-shadow:0 0 0 2px #000,0 0 14px #ffd23a88}
 .menu .cp.on img,.menu .cp:hover img{filter:none}
+.menu .cp .lk{display:none;position:absolute;top:6px;right:6px;font-style:normal;font-size:20px;filter:drop-shadow(0 1px 2px #000)}
+.menu .cp.lock .lk{display:block}
+.menu .cp.lock img,.menu .cp.lock:hover img,.menu .cp.lock.on img{filter:grayscale(1) brightness(.35)}
+.cbig img.locked{filter:grayscale(.85) brightness(.45)}
+.clock{margin:6px 0 4px;padding:8px 12px;border:1px solid #6a5020;background:#1a1008cc;color:#f0d890;font-size:15px}
+.menu #c-go:disabled{opacity:.6;cursor:not-allowed}
+.unlock{text-align:center}.unlock img{height:min(300px,36vh);aspect-ratio:3/4;object-fit:cover;object-position:50% 15%;border:2px solid #c8a050;box-shadow:0 0 30px #ffd23a66;margin:8px auto 12px;display:block}
+.unlock h3{margin:0 0 6px;font:700 30px var(--fh);color:#ffe08a}
 .cinfo h2{margin:4px 0 2px;font:700 clamp(32px,4vw,48px)/1 var(--fh);color:#e8cf8a;text-shadow:0 0 20px #b8180e66,0 3px 0 #000}
 .ctag{margin:0 0 8px;font:italic 17px var(--fb);color:#d8c098}
 .cbuff{margin:0 0 10px;font-size:14px;color:#b8a888}

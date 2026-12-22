@@ -5,8 +5,10 @@ import { LANE_TOP, LANE_BOT, VIEW_H, BIOMES, SEG, VILLAGE_W, AREAS, villageX, bi
 import { H, bus, stats, rnd } from './state.js';
 import { mk } from './tex.js';
 
-const AIR_TIME = 45;      // секунд воздуха от полного запаса
-const WEED_STEP = 1100;   // водоросли с воздухом вдоль дороги
+const AIR_TIME = 45;
+// залитые целиком дороги края приливов: подвалы и тупиковое подземелье
+export const flooded = (A) => !!A && !!BIOMES[A.bi]?.tides && (A.kind === 'cave' || A.kind === 'down');      // секунд воздуха от полного запаса
+const WEED_STEP = 3300;   // водоросли с воздухом вдоль дороги (редко)
 
 export class Sea {
   constructor(scene) {
@@ -37,9 +39,9 @@ export class Sea {
     const spans = [];
     BIOMES.forEach((B, bi) => { if (B.underwater) spans.push([villageX(bi) + VILLAGE_W + 600, (bi + 1) * SEG - 600]); });
     // затопленные подвалы края приливов и гроты подводного края — тоже под водой
-    AREAS.forEach((A) => { const B = BIOMES[A.bi]; if (A.kind === 'cave' && (B?.underwater || B?.tides)) spans.push([A.x0 + 500, A.x0 + A.len - 400]); });
+    AREAS.forEach((A) => { const B = BIOMES[A.bi]; if ((A.kind === 'cave' && B?.underwater) || flooded(A)) spans.push([A.x0 + 500, A.x0 + A.len - 400]); });
     spans.forEach(([a, b]) => {
-      for (let x = a; x < b; x += WEED_STEP + rnd(-200, 200)) {
+      for (let x = a; x < b; x += WEED_STEP + rnd(-500, 500)) {
         const y = LANE_TOP + 8;
         const im = g.add.image(x, y + 6, 'sea_weed').setOrigin(0.5, 1).setDepth(y);
         const glow = g.add.image(x, y - 70, 'fx_glow').setTint(0x9af0ff).setBlendMode(Phaser.BlendModes.ADD).setAlpha(0.35).setScale(1.2).setDepth(y + 1);
@@ -51,7 +53,7 @@ export class Sea {
   active() {
     const g = this.g, x = g.hero?.x ?? 0, bi = g.area ? g.area.bi : biomeOf(x), B = BIOMES[bi];
     if (g.arena?.on) return false;
-    if (g.area?.kind === 'cave' && B?.tides) return true; // подвал залит целиком: вода не уходит
+    if (flooded(g.area)) return true; // подвал залит целиком: вода не уходит
     return !!B?.underwater && (g.area || !inVillage(x));
   }
 
@@ -99,7 +101,7 @@ export class Sea {
         w.cd = Math.max(0, w.cd - dt);
         if (Math.abs(hx - w.x) < 110 && hy < LANE_TOP + 140) {
           if (this.air < 0.98 && w.cd <= 0) { w.cd = 0.25; this.cols.push({ x: w.x, y0: w.y - 40, t: 2.5, ph: Math.random(), n: 10 }); }
-          this.air = Math.min(1, this.air + dt * 0.9);
+          this.air = Math.min(1, this.air + dt * 0.3); // у водорослей воздух набирается медленно
         }
       }
       if (this.air <= 0) {

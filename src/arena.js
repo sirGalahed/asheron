@@ -4,6 +4,7 @@
 import Phaser from 'phaser';
 import { LANE_TOP, LANE_BOT, VIEW_H, BIOMES, CAMP, AREAS, depthScale } from './world.js';
 import { CLASSES } from './classes.js';
+import { RARITY } from './items.js';
 import { NET, arenaSend, player } from './net.js';
 import { H, bus, stats, rnd, pick, save } from './state.js';
 
@@ -83,16 +84,23 @@ export class Arena {
     const lvl = mode === 'bot' ? s.level : Math.max(1, foe?.l | 0);
     const name = mode === 'bot' ? pick(BOT_NAMES) : (foe?.n || 'Странник');
     const fx = cx + (side ? -340 : 340);
+    // бот одет не хуже чем в уникальные (жёлтые) вещи, иногда в эпохальные
+    const botR = mode === 'bot' ? (Math.random() < 0.3 ? 5 : 4) : 0;
     const rig = g.heroRig(fx, MID, c);
+    if (mode === 'bot') { const k = `herosp_${c}_${botR === 5 ? 'orange' : 'yellow'}`; if (rig.setKey && g.textures.exists(k)) rig.setKey(k, 262); }
     if (mode === 'pvp' && foe?.g) try { g.dressRig(rig, foe.g); } catch (e) { /* чужие данные */ }
     rig.face(side ? 1 : -1);
     const ranged = ['amazon', 'sorceress', 'necromancer'].includes(c);
     const def = { name: `${name} · ур. ${lvl}`, hp: 1, dmg: 1, speed: 190, range: ranged ? 520 : 150, atkCd: ranged ? 1.25 : 1.0, xp: 0, scale: 1.31, champ: true, arena: true, ranged: ranged ? (c === 'sorceress' ? 0x9fd8ff : c === 'necromancer' ? 0xa8ff9a : 0xffe0a0) : 0 };
     const armorK = (100 + st.armor * 4) / 100;
+    // сила бота — по его вещам против вещей героя: голого героя жёлтый бот бьёт заметно больнее
+    const slots = ['weapon', 'helm', 'chest', 'gloves', 'boots'];
+    const heroM = slots.reduce((a, sl) => a + (s.equip?.[sl] ? RARITY[s.equip[sl].rarity].mult : 0.7), 0) / slots.length;
+    const gearK = mode === 'bot' ? Phaser.Math.Clamp(RARITY[botR].mult / heroM, 1, 1.7) : 1;
     const e = {
       type: 'arena', def, rig, lvl, x: fx, y: MID, cls: c,
-      hp: mode === 'bot' ? this.hitBase : 1000, maxHp: mode === 'bot' ? this.hitBase : 1000,
-      dmg: st.maxHp * 0.06 * armorK,
+      hp: mode === 'bot' ? this.hitBase * gearK : 1000, maxHp: mode === 'bot' ? this.hitBase * gearK : 1000,
+      dmg: st.maxHp * 0.075 * armorK * gearK,
       cd: 1.2, stun: 0, slow: 0, slowT: 0, dots: [], vuln: 0, vulnT: 0, weak: 0, attacking: 0, spacing: 0, laneOff: 0,
       bar: g.add.graphics().setDepth(4500), net: mode === 'pvp',
     };
@@ -107,7 +115,7 @@ export class Arena {
     bus.emit('boss', e);
     this.label = g.add.text(fx, MID - 300, def.name, { fontFamily: 'Georgia, serif', fontSize: '18px', color: '#ffb0a0', stroke: '#140a08', strokeThickness: 5 }).setOrigin(0.5).setDepth(4000);
     this.backdrop(true);
-    this.cd('Бой!', mode === 'bot' ? `Соперник: ${name}, ${CLASSES[c].name}` : `Соперник: ${name}`);
+    this.cd('Бой!', mode === 'bot' ? `Соперник: ${name}, ${CLASSES[c].name} · ${RARITY[botR].name.toLowerCase()} снаряжение` : `Соперник: ${name}`);
     setTimeout(() => { if (this.on) this.cd(null); }, 1300);
     bus.emit('arena');
   }

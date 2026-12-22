@@ -3,6 +3,7 @@ import { CLASS_BUFF } from './buffs.js';
 import { CLASSES, CLASS_IDS, MAX_RANK, MAX_EXT } from './classes.js';
 import { RARITY, SLOTS, SLOT_NAMES, AFFIX, UNIQUE_BY_ID, EPOCH_BY_ID, STYLES, STYLE_NAMES, itemPower } from './items.js';
 import { BIOMES, SECRETS, diffName, DIFFS, MAX_DIFF, CAMP, VICTORY_TEXT } from './world.js';
+import { LOCKED, unlock, rewardOf } from './unlocks.js';
 import { randomName, cleanName } from './names.js';
 import { perksFor } from './perks.js';
 import { NET, sendChat, player, savePlayer, arenaSend } from './net.js';
@@ -92,7 +93,7 @@ export function initUI() {
   bus.on('stars', drawStars); bus.on('ready', drawStars); setTimeout(drawStars, 0);
   bus.on('ar_top', (d) => { if (modal === 'arenatop') openArenaTop(null, d); });
   bus.on('death', showDeath);
-  bus.on('victory', showVictory);
+  bus.on('victory', () => { const id = CAMP > 1 && rewardOf(CAMP); if (id && unlock(id)) showUnlock(id, showVictory); else showVictory(); });
   bus.on('boss', (e) => { const b = $('#boss'); b.hidden = !e; if (e) { G.bossRef = e; b.querySelector('span').textContent = e.def.name; } });
   bus.on('bag', () => { if (modal === 'inv') openInventory(); });
   bus.on('gear', () => { if (modal === 'inv') openInventory(); });
@@ -549,6 +550,22 @@ function openDialog({ name, lines, page, then }) {
     $('#next', m).onclick = () => { if (i < lines.length - 1) { i++; draw(); } else { close(); then?.(); } };
   };
   draw();
+}
+
+// ---------- открыт новый класс ----------
+function showUnlock(id, then) {
+  const L = LOCKED[id];
+  const m = open('victory', `
+    <h2>Новый герой открыт!</h2>
+    <div class="victory unlock">
+      <img src="img/cls_${id}.jpg" alt="${esc(L.name)}">
+      <h3>${esc(L.name)}</h3>
+      <p class="sub">${esc(L.desc)}</p>
+      <p>Награда за прохождение кампании «${esc(L.campName)}». Теперь класс открыт для всех ваших героев в этом браузере и виден в выборе героя.</p>
+      <p class="hint">Навыки: ${L.skills.map(esc).join(' · ')}</p>
+    </div>
+    <footer><button id="unl-ok">Дальше</button></footer>`, 'center');
+  $('#unl-ok', m).onclick = () => { forceClose(); then?.(); };
 }
 
 // ---------- путь пройден: выбор сложности ----------

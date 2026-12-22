@@ -2,7 +2,7 @@
 // слева и справа ограничена краями. Герой идёт вверх — мир прокручивается вниз; враги сыплются сверху.
 // На вершине ждёт босс края.
 import Phaser from 'phaser';
-import { VIEW_H, VILLAGE_W, BIOMES, MONSTERS, CLIMB, biomeOf, inVillage, villageX } from './world.js';
+import { VIEW_H, VILLAGE_W, BIOMES, MONSTERS, CLIMB, SUB_BASE, biomeOf, bossX, inVillage, villageX } from './world.js';
 import { H, bus, rnd, rint, pick } from './state.js';
 
 const HALF = 250;           // полуширина дороги
@@ -15,7 +15,7 @@ export class Climb {
   // вход на Столп — врата в деревне у её правого края
   buildEntrance() {
     const g = this.g, bi = this.bi(); if (bi < 0) return;
-    const x = villageX(bi) + VILLAGE_W + 400, iy = 526; // правее статуи Судии
+    const x = villageX(bi) + VILLAGE_W + 560, iy = 526; // правее статуи Судии
     const key = g.textures.exists('p_dungeon_4') ? 'p_dungeon_4' : 'p_up';
     const img = g.add.image(x, iy, key).setOrigin(0.5, 1).setDepth(iy - 220);
     if (g.textures.exists('p_dungeon_4')) img.setScale(300 / img.height);
@@ -36,10 +36,10 @@ export class Climb {
     }
     this.beamT = 0;
   }
-  villageEnd() { const bi = this.bi(); return villageX(bi) + VILLAGE_W + 620; } // деревня продолжается до врат подъёма
+  villageEnd() { const bi = this.bi(); return villageX(bi) + VILLAGE_W + 780; } // деревня продолжается до врат подъёма
 
   bi() { return BIOMES.findIndex((B) => B.vertical); }
-  entryX() { const bi = this.bi(); return villageX(bi) + VILLAGE_W + 500; }
+  entryX() { const bi = this.bi(); return villageX(bi) + VILLAGE_W + 660; }
   // середина подъёма — там, где рядом нет ни ловушек, ни книг, ни порталов
   spot() {
     const g = this.g, bi = this.bi(), busy = [];
@@ -64,6 +64,7 @@ export class Climb {
     g.clearField?.();
     (g.sets?.[g.curKey]?.layers || []).forEach((l) => l.s.setVisible(false));
     this.build();
+    this.buildMarks();
     this.showHud(true);
     bus.emit('toast', 'Столп Света. Путь только вверх.');
   }
@@ -71,11 +72,41 @@ export class Climb {
     const g = this.g;
     this.on = false; CLIMB.on = false;
     this.layers.forEach((o) => o.destroy()); this.layers = [];
+    this.dropMarks();
     if (g.obs) { g.obs.off = false; g.obs.setShown(true); }
     (g.sets?.[g.curKey]?.layers || []).forEach((l) => l.s.setVisible(true).setAlpha(1));
     g.hero.x = toX; g.hy = Phaser.Math.Clamp(g.hy, 528, 690);
     g.cameras.main.startFollow(g.hero.root, true, 0.12, 0);
     this.showHud(false);
+  }
+
+  // указатели на другие дороги края и в подземелье: стоят у краёв подъёма на своей высоте
+  buildMarks() {
+    const g = this.g, bi = this.bi(), a = this.villageEnd(), b = bossX(bi);
+    this.marks = [];
+    const src = g.portals.filter((p) => !p.climb && !p.back && p.to && p.x > a && p.x < SUB_BASE && biomeOf(p.x) === bi).sort((p, q) => p.x - q.x)
+      .filter((p, i, arr) => arr.findIndex((q) => q.to.A === p.to.A) === i); // по одному указателю на каждую дорогу
+    src.forEach((p, i) => {
+      const mp = Phaser.Math.Clamp(HEIGHT * (0.15 + 0.7 * (p.x - a) / Math.max(1, b - a)), 600, HEIGHT - 900);
+      const side = i % 2 ? 1 : -1, x = this.cx + side * (HALF - 75);
+      const img = g.add.image(x, 0, p.key).setOrigin(0.5, 1).setScale(Math.min(1, 210 / (g.textures.get(p.key).getSourceImage().height || 210))).setDepth(-170);
+      if (p.tint) img.setTint(p.tint);
+      const label = g.add.text(x, 0, p.name, { fontFamily: 'Georgia, serif', fontSize: '19px', color: p.col || '#f3dca0', stroke: '#1b130d', strokeThickness: 5, align: 'center' }).setOrigin(0.5).setDepth(4000).setAlpha(0);
+      const m = { kind: 'portal', name: p.name, dir: 'any', to: p.to, x, iy: 0, ay: 0, img, label, lh: 250, mp };
+      this.marks.push(m); g.portals.push(m);
+    });
+    this.placeMarks();
+  }
+  placeMarks() {
+    for (const m of this.marks || []) {
+      const y = HERO_Y - (m.mp - this.progress);
+      m.iy = m.ay = y; m.img.setY(y + 10).setVisible(y > -100 && y < VIEW_H + 300); m.label.setY(y - m.lh);
+    }
+  }
+  dropMarks() {
+    const g = this.g;
+    for (const m of this.marks || []) { m.img.destroy(); m.label.destroy(); }
+    g.portals = g.portals.filter((p) => !(this.marks || []).includes(p)); this.marks = [];
   }
 
   minX() { return this.cx - HALF; }
@@ -137,6 +168,7 @@ export class Climb {
       for (const p of g.projectiles) { p.y += nd; if (p.sp) p.sp.y += nd; }
       for (const l of g.loot) { l.y += nd; l.sp?.setY(l.sp.y + nd); l.glow?.setY(l.glow.y + nd); }
     }
+    this.placeMarks();
     for (const o of this.layers) if (o.tilePositionY !== undefined && o.f !== undefined) o.tilePositionY = -this.progress * o.f;
     // молнии: новый кадр и вспышка несколько раз в секунду
     this.boltT = (this.boltT || 0) - dt;

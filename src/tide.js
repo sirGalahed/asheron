@@ -4,10 +4,11 @@
 import Phaser from 'phaser';
 import { LANE_TOP, LANE_BOT, BIOMES, biomeOf, inVillage } from './world.js';
 import { H, bus, rnd } from './state.js';
+import { flooded } from './sea.js';
 
 const LOW = 22, RISE = 5, HIGH = 20, FALL = 5, CYCLE = LOW + RISE + HIGH + FALL;
 const MID = Math.round((LANE_TOP + LANE_BOT) / 2);
-const TOP_HIGH = MID - 10; // до куда доходит большая вода
+const TOP_HIGH = LANE_TOP + Math.round((LANE_BOT - LANE_TOP) * 0.18); // большая вода заливает почти всю дорогу
 
 export class Tide {
   constructor(scene) {
@@ -17,7 +18,7 @@ export class Tide {
   }
   active() {
     const g = this.g, x = g.hero?.x ?? 0, bi = g.area ? g.area.bi : biomeOf(x);
-    return !!BIOMES[bi]?.tides && !g.arena?.on && g.area?.kind !== 'cave' && (g.area || !inVillage(x));
+    return !!BIOMES[bi]?.tides && !g.arena?.on && !flooded(g.area) && (g.area || !inVillage(x));
   }
   // уровень 0 — малая вода, 1 — большая
   phase() {

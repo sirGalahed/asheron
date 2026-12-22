@@ -172,8 +172,9 @@ export function villageLayout(vi) {
   const kinds = ['elder', 'merchant', 'smith', 'inn'];
   for (let i = kinds.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [kinds[i], kinds[j]] = [kinds[j], kinds[i]]; }
   const L = {}; let x = 560 + r() * 120;
-  kinds.forEach((k) => { L[k] = { dx: Math.round(x), dy: Math.round(-36 + r() * 46), flip: r() < 0.5, sc: 0.92 + r() * 0.16 }; x += 560 + r() * 140; });
-  L.waypoint = { dx: Math.round(Math.min(VILLAGE_W - 220, x + 40)), dy: 6, flip: false, sc: 1 };
+  kinds.forEach((k) => { L[k] = { dx: Math.round(x), dy: Math.round(-36 + r() * 46), flip: r() < 0.5, sc: 0.92 + r() * 0.16 }; x += 540 + r() * 120; });
+  // путевой камень — с отступом от последнего дома, чтобы не слипались
+  L.waypoint = { dx: Math.round(Math.min(VILLAGE_W - 80, x + 80)), dy: 6, flip: false, sc: 1 };
   return L;
 }
 
@@ -266,7 +267,7 @@ export const CAMPAIGNS = [
   { id: 1, name: 'Дорога Ашерона', sub: 'Пять краёв от врат вечного города до Последнего Огня', img: 'img/loading.jpg',
     story: ['Вечный город Ашерон тысячу лет назад закрыл свои врата. Каждые двадцать лет они выпускают одного человека — без имени и памяти.', 'Твоя дорога ведёт на восток: через Ржавый лес, топи и горы, сквозь пепел — к Последнему Огню на краю мира.'] },
   { id: 2, name: 'Пустынный рок', sub: 'Пять краёв империи Сет-Ахмар, где солнце в цепях', img: 'img/camp2.jpg', story: STORY2 },
-  { id: 3, name: 'Лунный прилив', sub: 'От морского дна до Столпа Света, где заперта Луна', img: 'img/camp3.jpg', story: STORY3, wip: true },
+  { id: 3, name: 'Лунный прилив', sub: 'От морского дна до Столпа Света, где заперта Луна', img: 'img/camp3.jpg', story: STORY3 },
 ];
 export let CAMP = 1;
 export let VICTORY_TEXT = '';

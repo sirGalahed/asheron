@@ -17,9 +17,12 @@ const LORE = {
 };
 const esc = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const img = (c) => `img/cls_${c}.jpg`;
+import { LOCKED, LOCKED_ORDER, isUnlocked } from './unlocks.js';
 
 import { audioInit, setMusic } from './audio.js';
 export function showMenu(root, { onPlay, onCreate }) {
+  const picks = () => ORDER.map((c) => `<button class="cp ${c === cur ? 'on' : ''}" data-c="${c}" title="${esc(CLASSES[c].name)}"><img src="${img(c)}" alt=""><span>${esc(CLASSES[c].name)}</span></button>`).join('')
+    + LOCKED_ORDER.map((c) => `<button class="cp ${c === cur ? 'on' : ''} ${isUnlocked(c) ? '' : 'lock'}" data-c="${c}" title="${esc(LOCKED[c].name)}"><img src="${img(c)}" alt=""><i class="lk">🔒</i><span>${esc(LOCKED[c].name)}</span></button>`).join('');
   root.__redraw = () => draw();
   // музыка главного меню — с первого касания (браузер не даёт звук раньше)
   const startMusic = () => { audioInit(); setMusic({ menu: true }); };
@@ -57,6 +60,31 @@ export function showMenu(root, { onPlay, onCreate }) {
       root.querySelector('#m-new').onclick = () => { mode = 'create'; draw(); };
       return;
     }
+    const L = LOCKED[cur];
+    if (L) {
+      // класс-награда: виден в выборе с замком
+      const open = isUnlocked(cur);
+      root.innerHTML = `
+      <div class="menu create">
+        <div class="cbig"><img src="${img(cur)}" alt="${esc(L.name)}" class="fade ${open ? '' : 'locked'}"></div>
+        <div class="cside">
+          <div class="cpick">${picks()}</div>
+          <div class="cinfo fade">
+            <h2>${open ? '' : '🔒 '}${esc(L.name)}</h2>
+            <p class="ctag">${esc(L.desc)}</p>
+            <p class="clore">${esc(L.lore)}</p>
+            <h4>Особенность: ${esc(L.feat)}</h4>
+            <h4>Навыки</h4>
+            <p class="cbuff">${L.skills.map(esc).join(' · ')}</p>
+            <p class="clock">${open ? `Открыт за прохождение кампании «${esc(L.campName)}». Класс появится в игре с ближайшим обновлением.` : `Заблокирован. Награда за прохождение кампании «${esc(L.campName)}» любым героем.`}</p>
+            <div class="cgo">${listChars().length ? '<button class="ghost" id="c-back">← К героям</button>' : ''}<button id="c-go" disabled>${open ? 'Скоро' : '🔒 Заблокирован'}</button></div>
+          </div>
+        </div>
+      </div>`;
+      root.querySelectorAll('[data-c]').forEach((b) => (b.onclick = () => { cur = b.dataset.c; draw(); }));
+      const bk = root.querySelector('#c-back'); if (bk) bk.onclick = () => { mode = 'list'; draw(); };
+      return;
+    }
     if (auto) name = randomName(cur);
     const C = CLASSES[cur];
     const skills = Object.entries(C.skills).slice(0, 4);
@@ -64,7 +92,7 @@ export function showMenu(root, { onPlay, onCreate }) {
       <div class="menu create">
         <div class="cbig"><img src="${img(cur)}" alt="${esc(C.name)}" class="fade"></div>
         <div class="cside">
-          <div class="cpick">${ORDER.map((c) => `<button class="cp ${c === cur ? 'on' : ''}" data-c="${c}" title="${esc(CLASSES[c].name)}"><img src="${img(c)}" alt=""><span>${esc(CLASSES[c].name)}</span></button>`).join('')}</div>
+          <div class="cpick">${picks()}</div>
           <div class="cinfo fade">
             <h2>${esc(C.name)}</h2>
             <p class="ctag">${esc(C.desc)}</p>
