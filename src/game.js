@@ -5,7 +5,7 @@ import { CLASSES } from './classes.js';
 import { Weather } from './weather.js';
 import { Obstacles } from './obstacles.js';
 import { Arena } from './arena.js';
-import { Sea } from './sea.js';
+import { Sea, pierTextures } from './sea.js';
 import { RARITY, makeItem, UNIQUES, rollRarity, EPOCH_BY_ID, SLOTS, setLootBiome, setLootDiff } from './items.js';
 import { buildTextures } from './tex.js';
 import { Rig, Puppet } from './rig.js';
@@ -226,7 +226,14 @@ export class GameScene extends Phaser.Scene {
     let dark = false;
     if (kind === 'side') { bg(0, 0xe8e0d8); add(`nearg_${i}`, GROUND_TOP + 24, 160, 0.55, 1, 5, 0xd8d0c8); near(0xd8d4cc); add(`lip_${i}`, GROUND_TOP + 6, 90, 0.55, 1, 7); ground(0xd8d0c4); }
     // деревня со своим задником (например, пристань над водой у подводного края)
-    if (kind === 'village') { bg(0, undefined, `vbg_${i}`); add(`nearg_${i}`, GROUND_TOP + 24, 160, 0.55, 1, 5); add(`lip_${i}`, GROUND_TOP + 6, 90, 0.55, 1, 7); ground(); }
+    if (kind === 'village') {
+      bg(0, undefined, `vbg_${i}`);
+      if (BIOMES[i].underwater) { // пристань: за дорогой — море, под ногами — доски
+        pierTextures(this);
+        add('pier_water', GROUND_TOP + 30, 150, 0.6, 1, 5);
+        const pl = add('pier_planks', GROUND_TOP - 6, VIEW_H - GROUND_TOP + 6, 1, 0, 8); pl.tileScaleY = (VIEW_H - GROUND_TOP + 6) / 256;
+      } else { add(`nearg_${i}`, GROUND_TOP + 24, 160, 0.55, 1, 5); add(`lip_${i}`, GROUND_TOP + 6, 90, 0.55, 1, 7); ground(); }
+    }
     if (kind === 'main') { bg(); add(`nearg_${i}`, GROUND_TOP + 24, 160, 0.55, 1, 5); near(); add(`lip_${i}`, GROUND_TOP + 6, 90, 0.55, 1, 7); ground(); }
     if (kind === 'up') {
       bg(90, 0xf4f0ff); const m = add('mist', GROUND_TOP - 40, 140, 0.3, 1, 3); m.setAlpha(0.7);

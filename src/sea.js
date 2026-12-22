@@ -123,6 +123,27 @@ export class Sea {
   }
 }
 
+// пристань: полоса моря за дорогой и дощатый настил вместо земли
+export function pierTextures(g) {
+  mk(g, 'pier_water', 512, 200, (c, w, h) => {
+    const gr = c.createLinearGradient(0, 0, 0, h);
+    gr.addColorStop(0, '#2a4a58'); gr.addColorStop(1, '#14303c');
+    c.fillStyle = gr; c.fillRect(0, 0, w, h);
+    c.strokeStyle = 'rgba(220,240,245,0.35)'; c.lineWidth = 2;
+    for (let i = 0; i < 26; i++) { const y = 8 + (i * 37) % (h - 10), x = (i * 113) % w; c.beginPath(); c.moveTo(x, y); c.quadraticCurveTo(x + 20, y - 5, x + 44, y); c.stroke(); }
+  });
+  mk(g, 'pier_planks', 256, 256, (c, w, h) => {
+    for (let y = 0; y < h; y += 32) {
+      const sh = 0.85 + ((y / 32) % 3) * 0.06;
+      c.fillStyle = `rgb(${Math.round(110 * sh)},${Math.round(84 * sh)},${Math.round(60 * sh)})`; c.fillRect(0, y, w, 30);
+      c.fillStyle = '#2a1c12'; c.fillRect(0, y + 30, w, 2);
+      const off = ((y / 32) % 2) * 128; c.fillRect(off + 60, y, 2, 30); c.fillRect((off + 188) % w, y, 2, 30);
+      c.fillStyle = 'rgba(0,0,0,0.12)'; for (let i = 0; i < 6; i++) c.fillRect((i * 47 + y) % w, y + 6 + (i % 3) * 7, 30, 1);
+      c.fillStyle = '#4a4a4a'; c.fillRect(off + 54, y + 13, 3, 3); c.fillRect(off + 66, y + 13, 3, 3);
+    }
+  });
+}
+
 function textures(g) {
   // дымка: сверху светлее, к дну темнее
   mk(g, 'sea_haze', 64, 256, (c, w, h) => {
