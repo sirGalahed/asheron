@@ -1046,6 +1046,13 @@ export class GameScene extends Phaser.Scene {
     this.updateProcs(dt, speed);
     this.updateEnemies(dt);
     this.updateMinions(dt);
+    // нити судьбы между связанными врагами
+    { const tg = (this.threadG ||= this.add.graphics().setDepth(4200)); tg.clear();
+      const byId = {}; for (const e of this.enemies) if (e.hp > 0 && e.thread) (byId[e.thread.id] ||= []).push(e);
+      for (const list of Object.values(byId)) for (let i = 1; i < list.length; i++) {
+        const a = list[i - 1], b = list[i], ya = a.y - 110 * a.def.scale, yb = b.y - 110 * b.def.scale;
+        tg.lineStyle(5, 0xc8a0ff, 0.25).lineBetween(a.x, ya, b.x, yb); tg.lineStyle(2, 0xf0e0ff, 0.85).lineBetween(a.x, ya, b.x, yb);
+      } }
     this.updateProjectiles(dt);
     this.updateZones(dt);
     this.updateLoot(dt);
