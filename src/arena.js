@@ -4,7 +4,7 @@
 import Phaser from 'phaser';
 import { LANE_TOP, LANE_BOT, VIEW_H, BIOMES, CAMP, AREAS, depthScale } from './world.js';
 import { CLASSES } from './classes.js';
-import { RARITY } from './items.js';
+import { RARITY, makeItem } from './items.js';
 import { NET, arenaSend, player } from './net.js';
 import { H, bus, stats, rnd, pick, save } from './state.js';
 
@@ -80,23 +80,28 @@ export class Arena {
     if (g.obs) g.obs.off = true;
     s.hp = st.maxHp; s.mana = st.maxMana;
     this.half = Math.min(620, g.cameras.main.width / g.cameras.main.zoom / 2 - 90);
-    const c = mode === 'bot' ? pick(Object.keys(CLASSES)) : (CLASSES[foe?.c] ? foe.c : 'barbarian');
+    const c = mode === 'bot' ? pick(Object.keys(CLASSES).filter((k) => g.textures.exists(`herosp_${k}`))) : (CLASSES[foe?.c] ? foe.c : 'barbarian');
     const lvl = mode === 'bot' ? s.level : Math.max(1, foe?.l | 0);
     const name = mode === 'bot' ? pick(BOT_NAMES) : (foe?.n || 'Странник');
     const fx = cx + (side ? -340 : 340);
-    // бот одет не хуже чем в уникальные (жёлтые) вещи, иногда в эпохальные
-    const botR = mode === 'bot' ? (Math.random() < 0.3 ? 5 : 4) : 0;
+    // бот одет в случайные вещи своего уровня: не хуже уникальных (жёлтых), каждая третья — эпохальная
+    const botGear = mode === 'bot' ? ['weapon', 'helm', 'chest', 'gloves', 'boots'].map((sl) => makeItem(lvl, Math.random() < 0.3 ? 5 : 4, sl, { id: c, ...CLASSES[c] })) : [];
+    const botR = botGear.length ? Math.min(...botGear.map((it) => it.rarity)) : 0;
     const rig = g.heroRig(fx, MID, c);
     if (mode === 'bot') { const k = `herosp_${c}_${botR === 5 ? 'orange' : 'yellow'}`; if (rig.setKey && g.textures.exists(k)) rig.setKey(k, 262); }
     if (mode === 'pvp' && foe?.g) try { g.dressRig(rig, foe.g); } catch (e) { /* чужие данные */ }
     rig.face(side ? 1 : -1);
-    const ranged = ['amazon', 'sorceress', 'necromancer'].includes(c);
+    const ranged = ['amazon', 'sorceress', 'necromancer', 'tidecaller'].includes(c);
     const def = { name: `${name} · ур. ${lvl}`, hp: 1, dmg: 1, speed: 190, range: ranged ? 520 : 150, atkCd: ranged ? 1.25 : 1.0, xp: 0, scale: 1.31, champ: true, arena: true, ranged: ranged ? (c === 'sorceress' ? 0x9fd8ff : c === 'necromancer' ? 0xa8ff9a : 0xffe0a0) : 0 };
     const armorK = (100 + st.armor * 4) / 100;
     // сила бота — по его вещам против вещей героя: голого героя жёлтый бот бьёт заметно больнее
     const slots = ['weapon', 'helm', 'chest', 'gloves', 'boots'];
-    const heroM = slots.reduce((a, sl) => a + (s.equip?.[sl] ? RARITY[s.equip[sl].rarity].mult : 0.7), 0) / slots.length;
-    const gearK = mode === 'bot' ? Phaser.Math.Clamp(RARITY[botR].mult / heroM, 1, 1.7) : 1;
+    // вещи сравниваются по качеству и уровню: у бота они ровно его уровня
+    const power = (it) => (it ? RARITY[it.rarity].mult * (0.6 + 0.4 * Math.min(1.2, (it.ilvl || 1) / Math.max(1, lvl))) : 0.5);
+    const heroM = slots.reduce((a, sl) => a + power(s.equip?.[sl]), 0) / slots.length;
+    const botM = botGear.length ? botGear.reduce((a, it) => a + power(it), 0) / botGear.length : 1;
+    const gearK = mode === 'bot' ? Phaser.Math.Clamp(botM / heroM, 0.9, 1.8) : 1;
+    this.botGear = botGear;
     const e = {
       type: 'arena', def, rig, lvl, x: fx, y: MID, cls: c,
       hp: mode === 'bot' ? this.hitBase * gearK : 1000, maxHp: mode === 'bot' ? this.hitBase * gearK : 1000,
@@ -115,7 +120,7 @@ export class Arena {
     bus.emit('boss', e);
     this.label = g.add.text(fx, MID - 300, def.name, { fontFamily: 'Georgia, serif', fontSize: '18px', color: '#ffb0a0', stroke: '#140a08', strokeThickness: 5 }).setOrigin(0.5).setDepth(4000);
     this.backdrop(true);
-    this.cd('Бой!', mode === 'bot' ? `Соперник: ${name}, ${CLASSES[c].name} · ${RARITY[botR].name.toLowerCase()} снаряжение` : `Соперник: ${name}`);
+    this.cd('Бой!', mode === 'bot' ? `Соперник: ${name}, ${CLASSES[c].name} · вещи ур. ${lvl}: ${botGear.filter((it) => it.rarity === 5).length} эпох., ${botGear.filter((it) => it.rarity === 4).length} уник.` : `Соперник: ${name}`);
     setTimeout(() => { if (this.on) this.cd(null); }, 1300);
     bus.emit('arena');
   }

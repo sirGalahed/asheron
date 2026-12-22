@@ -18,11 +18,13 @@ const LORE = {
 const esc = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const img = (c) => `img/cls_${c}.jpg`;
 import { LOCKED, LOCKED_ORDER, isUnlocked } from './unlocks.js';
+// классы-награды можно создавать после открытия (а в режиме разработки — сразу)
+const playable = (c) => isUnlocked(c) || /[?&]dev\b/.test(location.search);
 
 import { audioInit, setMusic } from './audio.js';
 export function showMenu(root, { onPlay, onCreate }) {
   const picks = () => ORDER.map((c) => `<button class="cp ${c === cur ? 'on' : ''}" data-c="${c}" title="${esc(CLASSES[c].name)}"><img src="${img(c)}" alt=""><span>${esc(CLASSES[c].name)}</span></button>`).join('')
-    + LOCKED_ORDER.map((c) => `<button class="cp ${c === cur ? 'on' : ''} ${isUnlocked(c) ? '' : 'lock'}" data-c="${c}" title="${esc(LOCKED[c].name)}"><img src="${img(c)}" alt=""><i class="lk">🔒</i><span>${esc(LOCKED[c].name)}</span></button>`).join('');
+    + LOCKED_ORDER.map((c) => `<button class="cp ${c === cur ? 'on' : ''} ${playable(c) ? '' : 'lock'}" data-c="${c}" title="${esc(LOCKED[c].name)}"><img src="${img(c)}" alt=""><i class="lk">🔒</i><span>${esc(LOCKED[c].name)}</span></button>`).join('');
   root.__redraw = () => draw();
   // музыка главного меню — с первого касания (браузер не даёт звук раньше)
   const startMusic = () => { audioInit(); setMusic({ menu: true }); };
@@ -61,9 +63,9 @@ export function showMenu(root, { onPlay, onCreate }) {
       return;
     }
     const L = LOCKED[cur];
-    if (L) {
+    if (L && !playable(cur)) {
       // класс-награда: виден в выборе с замком
-      const open = isUnlocked(cur);
+      const open = false;
       root.innerHTML = `
       <div class="menu create">
         <div class="cbig"><img src="${img(cur)}" alt="${esc(L.name)}" class="fade ${open ? '' : 'locked'}"></div>
@@ -96,7 +98,7 @@ export function showMenu(root, { onPlay, onCreate }) {
           <div class="cinfo fade">
             <h2>${esc(C.name)}</h2>
             <p class="ctag">${esc(C.desc)}</p>
-            <p class="clore">${esc(LORE[cur])}</p>
+            <p class="clore">${esc(LORE[cur] || L?.lore || '')}</p>
             <h4>Особенность: ${esc(CLASS_BUFF[cur].n)} · сопротивление урону ${CLASS_BUFF[cur].res}%</h4>
             <p class="cbuff">${esc(CLASS_BUFF[cur].d)}</p>
             <h4>Основные навыки</h4>

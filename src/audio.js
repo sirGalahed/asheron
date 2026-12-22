@@ -172,7 +172,7 @@ const VILLAGE = { root: 55, mode: 'lydian', bpm: 66, pad: 'triangle', lead: 'sin
 // Голос эпической темы по классу
 const CLASS_LEAD = {
   barbarian: { wave: 'sawtooth', cut: 1600, oct: 0 }, amazon: { wave: 'triangle', cut: 3000, oct: 12 },
-  sorceress: { wave: 'square', cut: 2200, oct: 12 }, paladin: { wave: 'sawtooth', cut: 2400, oct: 12 }, necromancer: { wave: 'square', cut: 900, oct: 0 },
+  sorceress: { wave: 'square', cut: 2200, oct: 12 }, paladin: { wave: 'sawtooth', cut: 2400, oct: 12 }, necromancer: { wave: 'square', cut: 900, oct: 0 }, dervish: { wave: 'sawtooth', cut: 1800, oct: 0 }, tidecaller: { wave: 'triangle', cut: 2600, oct: 12 },
 };
 
 const M = { theme: THEMES[0], battle: false, cls: 'barbarian', step: 0, next: 0, iv: null, chord: 0, mel: [], gainA: null, gainB: null };

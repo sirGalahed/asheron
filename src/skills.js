@@ -171,6 +171,7 @@ export function castSkill(g, id, ss, def) {
       if (H.s.hp > st.maxHp * 0.6) return false;
       hero.play('cast', 0.5); g.castLock = 0.3;
       g.healHero(st.maxHp * ss.heal);
+      if (ss.mana2) H.s.mana = Math.min(st.maxMana, H.s.mana + st.maxMana * ss.mana2);
       g.ringFx(hero.x, g.hy, C, 200);
       if (ss.smite) g.enemies.forEach((e) => { if (e.hp > 0 && e.def.undead && ell(e, hero.x, g.hy) < 320) g.hitEnemy(e, Math.round(st.maxHp * ss.heal * 0.5 * ss.smite), {}); });
       return true;

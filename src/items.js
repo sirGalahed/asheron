@@ -28,6 +28,8 @@ export const CLASS_STYLES = {
   sorceress: { chest: ['robe'], helm: ['circlet', 'hood'] },
   paladin: { chest: ['tabard'], helm: ['helm'] },
   necromancer: { chest: ['robe'], helm: ['hood'] },
+  dervish: { chest: ['robe'], helm: ['hood'] },
+  tidecaller: { chest: ['robe'], helm: ['circlet'] },
 };
 export const STYLE_NAMES = { armor: 'доспех', robe: 'мантия', harness: 'обвязка', tabard: 'табард', helm: 'шлем', hood: 'капюшон', circlet: 'обруч', horns: 'рогатый шлем' };
 
@@ -45,6 +47,8 @@ export const WEAPONS = {
   staff: { names: ['Посох ученика', 'Окованный посох', 'Посох мага', 'Обсидиановый посох'], dmg: [4, 8] },
   wand:  { names: ['Ветка ивы', 'Костяной жезл', 'Жезл мага', 'Обсидиановый жезл'], dmg: [3, 7] },
   dagger:{ names: ['Нож', 'Железный кинжал', 'Стальной стилет', 'Обсидиановый кинжал'], dmg: [4, 8] },
+  scythe:{ names: ['Серп жнеца', 'Боевая коса', 'Стальная коса', 'Обсидиановая коса'], dmg: [5, 11] },
+  conch: { names: ['Ракушка', 'Витая раковина', 'Раковина прибоя', 'Обсидиановая раковина'], dmg: [3, 8] },
 };
 export const ARMOR = {
   shield: { names: ['Деревянный щит', 'Окованный щит', 'Стальной щит', 'Обсидиановый щит'], armor: 6 },

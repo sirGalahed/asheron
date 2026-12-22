@@ -485,14 +485,14 @@ export class GameScene extends Phaser.Scene {
     if (R.t > 0) return;
     this.recall = null; this.recallFx?.destroy();
     H.s.tpBack = { x: Math.round(R.x), y: Math.round(R.y), a: this.area ? this.area.id : null, climb: R.climb };
-    this.usePortal({ to: { x: villageX(R.vi) + 520, y: LANE_TOP + 60, A: null } });
+    this.usePortal({ to: { x: villageX(R.vi) + villageLayout(R.vi).waypoint.dx, y: LANE_TOP + 130, A: null } }); // к путевому камню, чуть ниже него
     this.time.delayedCall(400, () => this.placeBackPortal());
   }
   placeBackPortal() {
     this.backPortal?.img.destroy(); this.backPortal?.label.destroy(); this.backGlow?.destroy();
     this.portals = this.portals.filter((p) => p !== this.backPortal); this.backPortal = null;
     const tp = H.s.tpBack; if (!tp || this.area || !inVillage(this.hero.x)) return;
-    const x = villageX(biomeOf(this.hero.x)) + 300, iy = LANE_TOP + 40;
+    const vb = biomeOf(this.hero.x), x = villageX(vb) + villageLayout(vb).waypoint.dx - 240, iy = LANE_TOP + 150; // портал назад — рядом с путевым камнем, на дороге
     const img = this.add.image(x, iy, 'p_portal').setOrigin(0.5, 1).setDepth(iy - 220).setTint(0xc8e0ff);
     const label = this.add.text(x, iy - 290, 'Портал назад', { fontFamily: 'Georgia, serif', fontSize: '19px', color: '#bfe0ff', stroke: '#1b130d', strokeThickness: 5 }).setOrigin(0.5).setDepth(4000).setAlpha(0);
     const A = tp.a ? AREAS.find((a) => a.id === tp.a) : null;
@@ -863,8 +863,11 @@ export class GameScene extends Phaser.Scene {
 
   spawnMinion(ss) {
     const x = this.hero.x - this.hero.facing * 70, y = clampY(this.hy + rnd(-40, 40));
-    const rig = this.textures.exists('mon_skeleton') ? new Puppet(this, x, y, 'mon_skeleton', 190) : new Rig(this, x, y, 'skeleton', 0.95);
-    rig.tintAll = 0xc8ffd8; rig.restoreTint();
+    // пыльный двойник дервиша — его же облик из песка; у некроманта — скелет
+    const dk = ss.double && this.textures.exists(`herosp_${H.s.cls}`) ? `herosp_${H.s.cls}` : null;
+    const rig = dk ? new Puppet(this, x, y, dk, 250, { facesLeft: false, walk: true }) : this.textures.exists('mon_skeleton') ? new Puppet(this, x, y, 'mon_skeleton', 190) : new Rig(this, x, y, 'skeleton', 0.95);
+    rig.tintAll = ss.double ? 0xe8c890 : 0xc8ffd8; rig.restoreTint();
+    if (ss.double) rig.root?.setAlpha(0.72);
     const m = { rig, x, y, hp: ss.hp, maxHp: ss.hp, mult: ss.mult, cd: 0.5, minion: true };
     this.minions.push(m);
     this.ringFx(x, y, 0x9affc0, 90);
@@ -1208,12 +1211,14 @@ export class GameScene extends Phaser.Scene {
   }
 
   meteor(x, y, ss) {
-    const mark = this.add.image(x, y, 'fx_glow').setTint(0xff4a1a).setAlpha(0.4).setScale(ss.radius / 30, ss.radius / 90).setDepth(y - 2);
-    const m = this.add.image(x - 260, -80, 'fx_meteor').setBlendMode('ADD').setDepth(y + 10).setScale(1.6);
+    const W = ss.water; // девятый вал: вместо метеора с неба падает вода
+    const mark = this.add.image(x, y, 'fx_glow').setTint(W ? 0x3a8ad8 : 0xff4a1a).setAlpha(0.4).setScale(ss.radius / 30, ss.radius / 90).setDepth(y - 2);
+    const m = this.add.image(x - 260, -80, W ? 'fx_glow' : 'fx_meteor').setBlendMode('ADD').setDepth(y + 10).setScale(W ? 3 : 1.6, W ? 5 : 1.6);
+    if (W) m.setTint(0x7ad8ff);
     this.tweens.add({ targets: m, x, y: y - 40, duration: 700, ease: 'Quad.in', onComplete: () => {
       m.destroy(); mark.destroy(); this.cameras.main.shake(140, 0.006);
       const r = this.roll(ss.mult, ss);
-      this.explosion(x, y, ss.radius, r.d / 0.7, 0xff7a2a);
+      this.explosion(x, y, ss.radius, r.d / 0.7, W ? 0x7ad8ff : 0xff7a2a);
       if (ss.zone) this.addZone(x, y, ss.radius * 1.5, 3, r.d * ss.zone, 0xff6a20);
     } });
   }

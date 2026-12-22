@@ -7,7 +7,7 @@ export const GROUND_TOP = 470;     // где начинается земля (т
 export const LANE_TOP = 528;       // ближний к домам край дороги (ноги)
 export const LANE_BOT = 690;       // ближний к зрителю край дороги
 export const SEG = 15000;           // длина отрезка «деревня + край»
-export const VILLAGE_W = 3000;
+export let VILLAGE_W = 3000; // в третьей кампании корабли крупнее домов — деревни шире
 
 // подъём по Столпу Света: дорога вертикальная, высота по экрану другая, перспективы нет
 export const CLIMB = { on: false, top: -4000, bot: 5000 }; // на подъёме враги уезжают вверх и вниз вместе с путём
@@ -172,7 +172,7 @@ export function villageLayout(vi) {
   const kinds = ['elder', 'merchant', 'smith', 'inn'];
   for (let i = kinds.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [kinds[i], kinds[j]] = [kinds[j], kinds[i]]; }
   const L = {}; let x = 560 + r() * 120;
-  kinds.forEach((k) => { L[k] = { dx: Math.round(x), dy: Math.round(-36 + r() * 46), flip: r() < 0.5, sc: 0.92 + r() * 0.16 }; x += 540 + r() * 120; });
+  kinds.forEach((k) => { L[k] = { dx: Math.round(x), dy: Math.round(-36 + r() * 46), flip: r() < 0.5, sc: 0.92 + r() * 0.16 }; x += (VILLAGE_W - 300) / 5 + r() * 120; });
   // путевой камень — с отступом от последнего дома, чтобы не слипались
   L.waypoint = { dx: Math.round(Math.min(VILLAGE_W - 80, x + 80)), dy: 6, flip: false, sc: 1 };
   return L;
@@ -277,6 +277,7 @@ const fill = (arr, src) => { arr.length = 0; arr.push(...src); };
 // Выбор кампании — до запуска игровой сцены (смена кампании перезагружает страницу)
 export function setCampaign(n) {
   CAMP = n === 2 || n === 3 ? n : 1;
+  VILLAGE_W = CAMP === 3 ? 3800 : 3000;
   const D = CAMP === 2 ? { b: BIOMES2, a: AREA_NAMES2, n: NPC_NAMES2, e: ELDER2, r: RUMORS2, s: SECRETS2, end: ENDING2, v: VICTORY2 }
     : CAMP === 3 ? { b: BIOMES3, a: AREA_NAMES3, n: NPC_NAMES3, e: ELDER3, r: RUMORS3, s: SECRETS3, end: ENDING3, v: VICTORY3 } : null;
   fill(BIOMES, (D ? D.b : C1.biomes).map((b) => ({ ...b })));

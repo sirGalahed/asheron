@@ -561,7 +561,7 @@ function showUnlock(id, then) {
       <img src="img/cls_${id}.jpg" alt="${esc(L.name)}">
       <h3>${esc(L.name)}</h3>
       <p class="sub">${esc(L.desc)}</p>
-      <p>Награда за прохождение кампании «${esc(L.campName)}». Теперь класс открыт для всех ваших героев в этом браузере и виден в выборе героя.</p>
+      <p>Награда за прохождение кампании «${esc(L.campName)}». Теперь его можно выбрать при создании нового героя (в этом браузере).</p>
       <p class="hint">Навыки: ${L.skills.map(esc).join(' · ')}</p>
     </div>
     <footer><button id="unl-ok">Дальше</button></footer>`, 'center');
