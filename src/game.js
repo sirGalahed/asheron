@@ -3,6 +3,7 @@ import Phaser from 'phaser';
 import { VIEW_H, GROUND_TOP, LANE_TOP, LANE_BOT, SEG, VILLAGE_W, BIOMES, MONSTERS, VILLAGE_NPCS, WORLD_LEN, ELDER, RUMORS, SECRETS, ENDING, CAMP, villageX, villageLayout, biomeOf, inVillage, bossX, depthScale, AREAS, areaAt, diffName, MAX_DIFF, LINKS, EXIT, BOSS_AT, wallX, roadLevel } from './world.js';
 import { CLASSES } from './classes.js';
 import { Weather } from './weather.js';
+import { Obstacles } from './obstacles.js';
 import { RARITY, makeItem, UNIQUES, rollRarity, EPOCH_BY_ID, SLOTS, setLootBiome, setLootDiff } from './items.js';
 import { buildTextures } from './tex.js';
 import { Rig, Puppet } from './rig.js';
@@ -13,7 +14,7 @@ import { fgTexture, FG_H } from './tex.js';
 import { Stacks, RES_CAP } from './buffs.js';
 import { sfx, castSound, setMusic } from './audio.js';
 import { NET, sendState } from './net.js';
-import { num, H, bus, stats, skillStats, skillDefOf, xpNeed, addToBag, save, rnd, rint, pick, refreshShop, cls, equipped } from './state.js';
+import { pickAllowed, num, H, bus, stats, skillStats, skillDefOf, xpNeed, addToBag, save, rnd, rint, pick, refreshShop, cls, equipped } from './state.js';
 
 export const G = { paused: false, scene: null };
 const ell = (a, x, y) => Math.hypot(a.x - x, (a.y - y) * 2.2);
@@ -44,6 +45,24 @@ export class GameScene extends Phaser.Scene {
     this.load.image(`dng_${bi0}`, this.dngUrl(bi0));
     this.load.on('progress', (p) => window.__loadProg?.(p));
     this.load.on('loaderror', (f) => { (this.dngBad ||= {})[f.key] = 1; });
+  }
+
+  // ---- «В группу!»: кто сейчас играет в этой кампании ----
+  groupTargets() {
+    const pre = CAMP === 2 ? 'c2:' : '', out = [];
+    for (const [, p] of NET.peers) {
+      const st = p.st; if (!st || typeof st.k !== 'string' || typeof st.x !== 'number') continue;
+      if (pre ? !st.k.startsWith(pre) : st.k.startsWith('c2:')) continue;
+      const id = st.k.slice(pre.length), A = id === 'm' ? null : AREAS.find((a) => a.id === id);
+      if (id !== 'm' && !A) continue;
+      out.push({ n: String(st.n || 'Странник').slice(0, 24), id, A, x: st.x, y: st.y, where: A ? A.name : BIOMES[biomeOf(st.x)]?.name || '' });
+    }
+    return out;
+  }
+  joinGroup(t) {
+    if (!t) return;
+    this.usePortal({ to: { x: t.x + 70, y: t.y, A: t.A } });
+    bus.emit('toast', `Вы рядом с игроком ${t.n}.`);
   }
 
   // ---- память: тяжёлые картинки держим только для текущего края ----
@@ -111,6 +130,7 @@ export class GameScene extends Phaser.Scene {
     BIOMES.forEach((B, vi) => this.buildVillage(vi));
     this.buildBiomeDecor();
     this.portals = []; this.buildPortals();
+    this.obs = new Obstacles(this);
     this.time.delayedCall(50, () => this.placeBackPortal());
 
     // ---- герой ----
@@ -125,6 +145,7 @@ export class GameScene extends Phaser.Scene {
     this.resetSpawns();
     this.ambush = 10; this.saveT = 0; this.hudT = 0;
     this.refreshCaches();
+    this.obs.build();
 
     const cam = this.cameras.main;
     this.setBounds(null);
@@ -139,7 +160,8 @@ export class GameScene extends Phaser.Scene {
       const wx = p.worldX, wy = p.worldY;
       const npc = this.npcs.find((n) => Math.abs(n.x - wx) < 80 && wy < LANE_TOP + 30 && wy > LANE_TOP - 300)
         || this.caches.find((c) => Math.abs(c.x - wx) < 70 && Math.abs(c.y - 40 - wy) < 90)
-        || this.portals.find((p) => Math.abs(p.x - wx) < 110 && wy > p.ay - 240 && wy < p.ay + 60);
+        || this.portals.find((p) => Math.abs(p.x - wx) < 110 && wy > p.ay - 240 && wy < p.ay + 60)
+        || this.obs.items.find((p) => !p.off && Math.abs(p.x - wx) < 100 && wy > p.ay - 240 && wy < p.ay + 60);
       if (npc) {
         this.pendingNpc = npc;
         const ty = npc.ay ?? (npc.y ? npc.y : LANE_TOP);
@@ -531,7 +553,7 @@ export class GameScene extends Phaser.Scene {
     this.loot.forEach((l) => {
       if (l.kind === 'gold') H.s.gold += l.v;
       else if (l.kind === 'pot') H.s.potions[l.v] = Math.min(10, H.s.potions[l.v] + 1);
-      else if (!addToBag(l.v)) { l.sp.destroy(); l.glow?.destroy(); return; }
+      else if (!pickAllowed(l.v.rarity) || !addToBag(l.v)) { l.sp.destroy(); l.glow?.destroy(); return; }
       l.sp.destroy(); l.glow?.destroy();
     });
     this.loot = [];
@@ -634,7 +656,7 @@ export class GameScene extends Phaser.Scene {
     if (n.ay !== undefined) return !n.off && Math.abs(n.x - this.hero.x) < 110 && Math.abs(n.ay - this.hy) < 80;
     return Math.abs(n.x - this.hero.x) < 120 && (n.kind === 'cache' ? Math.abs(n.y - this.hy) < 90 : this.hy < LANE_TOP + 70);
   }
-  nearNpc() { return [...this.npcs, ...this.caches, ...(this.portals || [])].find((n) => this.isNear(n)); }
+  nearNpc() { return [...this.npcs, ...this.caches, ...(this.portals || []), ...(this.obs?.items || [])].find((n) => this.isNear(n)); }
   tryInteract() { if (G.paused) return false; const n = this.nearNpc(); if (n) { this.interact(n); return true; } return false; }
 
   interact(n) {
@@ -642,6 +664,7 @@ export class GameScene extends Phaser.Scene {
     n.rig?.face(Math.sign(this.hero.x - n.x) || -1);
     const s = H.s;
     if (n.kind === 'cache') return this.openCache(n);
+    if (n.kind === 'obstacle' || n.kind === 'book' || n.kind === 'fallen') return this.obs.interact(n);
     if (n.kind === 'portal') return this.usePortal(n);
     if (n.kind === 'chest') return this.openChest(n);
     if (n.kind === 'merchant') { if (s.shopAt !== n.vi) refreshShop(n.vi); return bus.emit('shop', n); }
@@ -778,7 +801,7 @@ export class GameScene extends Phaser.Scene {
     const hpK = mul * (1 + 0.04 * inZone), dK = mul * (1 + 0.025 * inZone);
     const e = {
       type, def, rig, lvl, x, y,
-      hp: Math.round(def.hp * hpK * (def.champ ? 6 : def.elite ? 1.6 : 1)), maxHp: Math.round(def.hp * hpK * (def.champ ? 6 : def.elite ? 1.6 : 1)), dmg: def.dmg * dK * (def.boss ? 1.8 : def.champ ? 1.3 : 1),
+      hp: Math.round(def.hp * hpK * (def.champ ? 6 : def.elite ? 1.6 : 1)), maxHp: Math.round(def.hp * hpK * (def.champ ? 6 : def.elite ? 1.6 : 1)), dmg: def.dmg * dK * (def.boss ? 3.6 : def.champ ? 1.3 : 1),
       cd: rnd(0.3, def.atkCd), stun: 0, slow: 0, slowT: 0, dots: [], vuln: 0, vulnT: 0, weak: 0, weakT: 0, attacking: 0,
       spacing: rnd(-10, 40), laneOff: rnd(-40, 40), bar: this.add.graphics().setDepth(4500),
     };
@@ -837,9 +860,10 @@ export class GameScene extends Phaser.Scene {
     let speed = 0;
     if (!this.dashing) {
       const len = Math.hypot(dx, dy) || 1;
-      const v = 270 * st.speed * (1 + this.stk.mod('speed'));
+      const v = 270 * st.speed * (1 + this.stk.mod('speed')) * (this.obs.hang ? 0.6 : 1);
       let nx = hero.x + (dx / len) * v * dt;
-      const ny = clampY(this.hy + (dy / len) * v * 0.65 * dt);
+      let ny = clampY(this.hy + (dy / len) * v * 0.65 * dt);
+      [nx, ny] = this.obs.constrain(hero.x, nx, ny);
       const lim = this.limitX();
       if (nx > lim) {
         nx = lim;
@@ -857,8 +881,11 @@ export class GameScene extends Phaser.Scene {
     }
     this.updateRecall(dt, speed > 30);
     if (this.barrierMsg) this.barrierMsg = Math.max(0, this.barrierMsg - dt);
-    if (Phaser.Input.Keyboard.JustDown(k.SPACE) && this.jumpY === 0) this.jumpV = -720;
-    if (this.jumpY < 0 || this.jumpV < 0) { this.jumpV += 2100 * dt; this.jumpY = Math.min(0, this.jumpY + this.jumpV * dt); if (this.jumpY === 0) this.jumpV = 0; }
+    if (Phaser.Input.Keyboard.JustDown(k.SPACE) && this.jumpY === 0 && !this.obs.hang) this.jumpV = -720;
+    if (this.obs.hang) {
+      // висит на верёвке над расщелиной: подтягивается вверх и движется только по горизонтали
+      this.jumpY = Math.max(-82, this.jumpY - 700 * dt); this.jumpV = 0;
+    } else if (this.jumpY < 0 || this.jumpV < 0) { this.jumpV += 2100 * dt; this.jumpY = Math.min(0, this.jumpY + this.jumpV * dt); if (this.jumpY === 0) this.jumpV = 0; }
     hero.root.y = this.hy; hero.root.setDepth(this.hy); hero.root.setScale(depthScale(this.hy));
     if (hero instanceof Puppet) hero.jumpY = this.jumpY; else hero.body.y = this.jumpY;
     hero.update(dt, speed);
@@ -918,6 +945,7 @@ export class GameScene extends Phaser.Scene {
       else { this.calmT = (this.calmT || 0) + 0.5; if (!fight || this.calmT > 6) this.battle = false; }
       setMusic({ biome: biomeOf(hero.x), village: inVillage(hero.x), battle: !!this.battle, cls: s.cls });
     }
+    this.obs?.update(dt);
     this.weather?.update(dt, BIOMES[this.area ? this.area.bi : biomeOf(hero.x)]?.id, this.area?.kind === 'cave');
     this.saveT += dt; if (this.saveT > 8) { this.saveT = 0; save(); }
     this.hudT += dt; if (this.hudT > 0.08) { this.hudT = 0; bus.emit('hud', this.hudData()); }
@@ -992,6 +1020,7 @@ export class GameScene extends Phaser.Scene {
   updateNpcs(dt) {
     const near = this.nearNpc();
     this.npcs.forEach((n) => { if (Math.abs(n.x - this.hero.x) < 1600) n.rig?.update(dt, 0); n.label.setAlpha(Phaser.Math.Linear(n.label.alpha, n === near ? 1 : 0, 0.15)); });
+    this.obs?.items.forEach((p) => { const d = Math.abs(p.x - this.hero.x); p.label.setAlpha(Phaser.Math.Linear(p.label.alpha, p.off ? 0 : p === near ? 1 : d < 500 ? 0.5 : 0, 0.12)); });
     this.portals?.forEach((p) => { const d = Math.abs(p.x - this.hero.x); p.label.setAlpha(Phaser.Math.Linear(p.label.alpha, p === near ? 1 : d < 650 ? 0.55 : 0, 0.12)); });
     this.walls?.forEach((w) => w.label.setAlpha(Phaser.Math.Linear(w.label.alpha, !this.area && Math.abs(w.x - this.hero.x) < 500 ? 1 : 0, 0.1)));
     this.portalGlow?.forEach((g, i) => g.setAlpha(0.3 + Math.sin(this.time.now / 300 + i) * 0.12));
@@ -1256,7 +1285,7 @@ export class GameScene extends Phaser.Scene {
       if (l.age < 0.45) return true;
       const dx = this.hero.x - l.x, dy = this.hy - l.y;
       const d = Math.hypot(dx, dy);
-      const skip = l.kind === 'item' && H.s.pick?.[l.v.rarity] === false; // фильтр «Подбирать»
+      const skip = l.kind === 'item' && !pickAllowed(l.v.rarity); // фильтр «Подбирать»
       if (skip) return true;
       if (d < 240 && !l.full) { const k = Math.min(1, (700 * dt) / Math.max(1, d)); l.x += dx * k; l.y += dy * k; l.sp.setPosition(l.x, l.y).setDepth(l.y + 1); l.glow?.setPosition(l.x, l.y + 6); }
       if (Math.hypot(this.hero.x - l.x, this.hy - l.y) > 40) return true;
@@ -1519,6 +1548,7 @@ export class GameScene extends Phaser.Scene {
       p.label.setText(f & 1 ? 'Сундук' : 'Сундук (заперт)');
     });
     refreshShop(biomeOf(this.hero.x));
+    this.obs?.resync();
     bus.emit('toast', `Сложность: ${diffName(to)}.${keep ? '' : ' Путь начинается снова.'}`);
     save();
   }

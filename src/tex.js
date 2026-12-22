@@ -66,6 +66,7 @@ const INN_CLOTH = [['#8a3a2a', '#4e1e16'], ['#6a6a3a', '#3e3e20'], ['#7a2e3e', '
 });
 function shadeHex(hex, k) { const n = parseInt(hex.slice(1), 16); const f = (v) => Math.max(0, Math.min(255, Math.round(v * k))); return '#' + [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => f(v).toString(16).padStart(2, '0')).join(''); }
 
+import { obstacleTextures } from './obstacles.js';
 function mk(scene, key, w, h, draw) {
   if (scene.textures.exists(key) || scene.deferArt?.has(key)) return;
   const t = scene.textures.createCanvas(key, w, h);
@@ -572,6 +573,7 @@ function fxTextures(scene) {
 }
 
 export function buildTextures(scene) {
+  obstacleTextures(scene, mk);
   Object.keys(LOOKS).forEach((id) => bodyTextures(scene, id));
   gearTextures(scene);
   styleTextures(scene);

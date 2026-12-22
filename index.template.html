@@ -23,11 +23,21 @@ button{font:inherit;color:inherit;cursor:pointer}
 .diffs .dif:hover:not(:disabled){border-color:#c89a48;background:linear-gradient(#3a2414,#1a100a)}
 .diffs .dif:disabled{opacity:.42;cursor:default;filter:grayscale(.7)}
 .diffs .dif.cur{border:2px solid #ffd060!important;background:linear-gradient(#3a2610,#1a1006)!important;box-shadow:0 0 0 1px #6a4810,0 0 14px #ffc04088,inset 0 0 12px #ffc04033}
-.diffs .dif.cur img{box-shadow:0 0 0 2px #ffd060,0 0 10px #ffc040}
 .diffs .dif.cur b{color:#ffe08a}
 button.xx{width:38px;height:38px;flex:none;border:1px solid #c89a48;border-radius:50%;background:radial-gradient(#3a2618,#140c08);color:#ffd88a;font-size:20px;line-height:1;cursor:pointer;box-shadow:0 0 0 2px #1a0e06,0 2px 6px #000a}
 button.xx:hover{color:#fff;border-color:#ffd060}
 .ct .idf{color:#ff7a50;font-style:normal;font-weight:600}
+
+/* путевой камень: текущая деревня — золотая рамка; «В группу!» */
+.wps .wp{border:1px solid #4a3418!important;background:linear-gradient(#24160e,#120a06)!important;box-shadow:none}
+.wps .wp:hover:not(:disabled){border-color:#c89a48!important}
+.wps .wp.cur{border:2px solid #ffd060!important;box-shadow:0 0 0 1px #6a4810,0 0 14px #ffc04088,inset 0 0 12px #ffc04033;background:linear-gradient(#3a2610,#1a1006)!important}
+.wps .wp.cur b{color:#ffe08a}
+.wp.group{width:100%;margin:4px 0 10px;border:1px solid #6a9a4a!important;background:linear-gradient(#1e2e16,#0e160a)!important}
+.wp.group b{color:#c8f0a0}.wp.group:disabled{opacity:.45;filter:grayscale(.8)}
+/* «Готово» внизу каждого окна */
+.done-row{display:flex;justify-content:center;padding:10px 0 2px;margin-top:6px;border-top:1px solid #3a2a18}
+.done-row .done{min-width:160px}
 </style>
 </head>
 <body>

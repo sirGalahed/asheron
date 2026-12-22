@@ -192,7 +192,8 @@ export function rollRarity(bonus = 0) {
 // Поэтому даже белые вещи торговца на «Ад V» годятся для «Ад V».
 let lootDiff = 0;
 export const setLootDiff = (d) => (lootDiff = d || 0);
-export const DIFF_POWER = (df) => Math.pow(64, df || 0);
+// вдвое слабее роста монстров, чтобы на высоких сложностях оставалось ощущение трудного пути
+export const DIFF_POWER = (df) => (df > 0 ? Math.pow(64, df) * 0.5 : 1);
 export function makeItem(ilvl, rarity, slot, cls) {
   const it = makeItem0(ilvl, rarity, slot, cls);
   if (lootDiff > 0) {

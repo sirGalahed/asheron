@@ -6,7 +6,7 @@ import { BIOMES, SECRETS, diffName, DIFFS, MAX_DIFF, CAMP, VICTORY_TEXT } from '
 import { randomName, cleanName } from './names.js';
 import { perksFor } from './perks.js';
 import { NET, sendChat, player, savePlayer } from './net.js';
-import { num, H, bus, stats, learnedSkills, skillIds, skillDefOf, canRank, canExt, canPerk, respec, respecRefund, spentPoints, equip, unequip, repairCost, refreshShop, save, BAG_SIZE, sellPrice, canEquip } from './state.js';
+import { pickAllowed, num, H, bus, stats, learnedSkills, skillIds, skillDefOf, canRank, canExt, canPerk, respec, respecRefund, spentPoints, equip, unequip, repairCost, refreshShop, save, BAG_SIZE, sellPrice, canEquip } from './state.js';
 import { itemIcon, skillIcon, ART } from './tex.js';
 import { G } from './game.js';
 import { toggleSound, soundOn, toggleMusic, musicOnNow, sfx } from './audio.js';
@@ -117,7 +117,7 @@ function renderHud(d) {
     b.title = sdef(c.id).name;
   });
   $('#b-plus').hidden = !(d.points > 0);
-  $('#top .zone').textContent = d.diff ? `${d.zone} · ${d.diff}` : d.zone;
+  $('#top .zone').textContent = `Ур. героя ${d.level} · ${d.zone} · ${d.diff || 'Обычная'}`;
   const gEl = $('#top .gold');
   if (ART().ui_gold) { if (!gEl.firstElementChild) gEl.innerHTML = `<img src="${ART().ui_gold}" alt=""><span></span>`; const n = String(d.gold); if (gEl.lastChild.textContent !== n) gEl.lastChild.textContent = n; }
   else gEl.textContent = `${d.gold} зол.`;
@@ -129,17 +129,29 @@ function renderHud(d) {
 }
 
 // ---------- окна ----------
+const NOCLOSE = ['levelup', 'death', 'classes', 'victory'];
 function open(name, html, cls = '') {
   if (!modal) sfx.ui();
   modal = name; G.paused = true;
   const m = $('#modal');
   m.hidden = false; m.className = cls;
   m.innerHTML = `<div class="panel">${html}</div>`;
+  // у всех закрываемых окон: крестик сверху, «Готово» снизу и закрытие тапом мимо окна
+  if (!NOCLOSE.includes(name)) {
+    const panel = m.firstChild;
+    let hdr = panel.querySelector(':scope > header');
+    if (!hdr) { hdr = document.createElement('header'); panel.prepend(hdr); }
+    hdr.querySelectorAll('button.x').forEach((b) => (b.className = 'xx'));
+    if (!hdr.querySelector('[data-close]')) hdr.insertAdjacentHTML('beforeend', '<button data-close class="xx" aria-label="Закрыть">✕</button>');
+    panel.insertAdjacentHTML('beforeend', '<div class="done-row"><button data-close class="done">Готово</button></div>');
+  }
+  m.onpointerdown = (ev) => { m.downOut = ev.target === m; };
+  m.onclick = (ev) => { if (ev.target === m && m.downOut && !NOCLOSE.includes(modal)) close(); };
   m.querySelectorAll('[data-close]').forEach((b) => (b.onclick = close));
   return m;
 }
 export function close() {
-  if (['levelup', 'death', 'classes', 'victory'].includes(modal)) return;
+  if (NOCLOSE.includes(modal)) return;
   modal = null; selected = null; slotPick = null;
   $('#modal').hidden = true;
   G.scene?.cameras.main.setFollowOffset(-60, 0);
@@ -319,8 +331,7 @@ const cell = (it, attrs) => it
 let invPortrait = null, lastTap = null;
 // фильтр «подбирать»: в сохранении героя и запасной копией в браузере
 const pickOn = (r) => {
-  if (!H.s.pick) { try { H.s.pick = JSON.parse(localStorage.getItem('asheron-pick') || 'null') || undefined; } catch (e) { /* нет */ } }
-  return H.s.pick?.[r] !== false; // по умолчанию подбирается всё
+  return pickAllowed(r);
 };
 export function openInventory() {
   const s = H.s, st = stats();
@@ -466,11 +477,15 @@ const biomeIdx = () => Math.max(0, Math.min(4, Math.floor((G.scene?.hero.x || 0)
 // ---------- путевые камни ----------
 function openWaypoint() {
   const s = H.s, here = biomeIdx();
+  const mates = G.scene?.groupTargets?.() || [];
   const m = open('wp', `
-    <header><h2>Путевой камень</h2><button data-close class="x" aria-label="Закрыть">✕</button></header>
+    <header><h2>Путевой камень</h2><button data-close class="xx" aria-label="Закрыть">✕</button></header>
     <p class="sub">Руны вспыхивают под ладонью. Камень помнит деревни, где вы уже были.</p>
-    <div class="wps">${BIOMES.map((B, i) => `<button class="wp ${i === here ? 'on' : ''}" data-wp="${i}" ${s.visited.includes(i) && i !== here ? '' : 'disabled'}><b>${B.village}</b><small>${s.visited.includes(i) ? (i === here ? 'Вы здесь' : `Край: ${B.name}`) : 'Ещё не открыта'}</small></button>`).join('')}</div>`);
-  m.querySelectorAll('[data-wp]').forEach((b) => (b.onclick = () => { forceClose(); G.scene.travel(+b.dataset.wp); }));
+    <button class="wp group" id="wp-group" ${mates.length ? '' : 'disabled'}><b>В группу!</b><small>${mates.length ? `Перенестись к игроку: ${esc(mates[0].n)} (${esc(mates[0].where)})${mates.length > 1 ? ` и ещё ${mates.length - 1}` : ''}` : 'Сейчас в этой кампании никто не играет'}</small></button>
+    <div class="wps">${BIOMES.map((B, i) => `<button class="wp ${i === here ? 'cur' : ''}" data-wp="${i}" ${s.visited.includes(i) ? '' : 'disabled'}><b>${B.village}</b><small>${s.visited.includes(i) ? (i === here ? 'Вы здесь' : `Край: ${B.name}`) : 'Ещё не открыта'}</small></button>`).join('')}</div>`);
+  m.querySelectorAll('[data-wp]').forEach((b) => (b.onclick = () => { forceClose(); if (+b.dataset.wp !== here) G.scene.travel(+b.dataset.wp); }));
+  const gb = m.querySelector('#wp-group');
+  if (gb && mates.length) gb.onclick = () => { forceClose(); G.scene.joinGroup(mates[0]); };
 }
 
 // ---------- статуя Судии: сложность ----------

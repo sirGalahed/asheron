@@ -139,6 +139,11 @@ export function migrateTree(s) {
   s.treeV = 3;
 }
 
+// фильтр подбора по редкости (из сохранения героя, запасная копия — localStorage)
+export function pickAllowed(r, s = H.s) {
+  if (!s.pick) { try { s.pick = JSON.parse(localStorage.getItem('asheron-pick') || 'null') || undefined; } catch (e) { /* нет */ } }
+  return s.pick?.[r] !== false;
+}
 export function addToBag(it, s = H.s) { if (s.bag.length >= BAG_SIZE) return false; s.bag.push(it); return true; }
 
 export function canEquip(it, s = H.s) { return it.slot !== 'shield' || CLASSES[s.cls].shield; }
