@@ -474,7 +474,7 @@ export class GameScene extends Phaser.Scene {
     if (inVillage(hero.x) && !this.area) { bus.emit('toast', 'Вы уже в деревне.'); return; }
     const bi = biomeOf(hero.x);
     const vi = Math.max(...s.visited.filter((v) => v <= bi));
-    this.recall = { t: 1.2, vi, x: hero.x, y: this.hy };
+    this.recall = { t: 1.2, vi, x: hero.x, y: this.hy, climb: this.climb?.on ? this.climb.progress : null };
     this.recallFx = this.add.image(hero.x, this.hy - 100, 'fx_glow').setTint(0x9ac8ff).setBlendMode('ADD').setScale(2, 4).setAlpha(0.2).setDepth(this.hy + 2);
     this.floatText(hero.x, this.hy - 280, 'Портал…', '#bfe0ff', 22);
   }
@@ -484,7 +484,7 @@ export class GameScene extends Phaser.Scene {
     R.t -= dt; this.recallFx?.setAlpha(0.2 + (1.2 - R.t) * 0.6).setPosition(this.hero.x, this.hy - 100);
     if (R.t > 0) return;
     this.recall = null; this.recallFx?.destroy();
-    H.s.tpBack = { x: Math.round(R.x), y: Math.round(R.y), a: this.area ? this.area.id : null };
+    H.s.tpBack = { x: Math.round(R.x), y: Math.round(R.y), a: this.area ? this.area.id : null, climb: R.climb };
     this.usePortal({ to: { x: villageX(R.vi) + 520, y: LANE_TOP + 60, A: null } });
     this.time.delayedCall(400, () => this.placeBackPortal());
   }
@@ -496,7 +496,7 @@ export class GameScene extends Phaser.Scene {
     const img = this.add.image(x, iy, 'p_portal').setOrigin(0.5, 1).setDepth(iy - 220).setTint(0xc8e0ff);
     const label = this.add.text(x, iy - 290, 'Портал назад', { fontFamily: 'Georgia, serif', fontSize: '19px', color: '#bfe0ff', stroke: '#1b130d', strokeThickness: 5 }).setOrigin(0.5).setDepth(4000).setAlpha(0);
     const A = tp.a ? AREAS.find((a) => a.id === tp.a) : null;
-    const p = { kind: 'portal', x, iy, ay: iy, key: 'p_portal', img, label, name: 'Портал назад', dir: 'any', to: { x: tp.x, y: tp.y, A }, back: true };
+    const p = { kind: 'portal', x, iy, ay: iy, key: 'p_portal', img, label, name: 'Портал назад', dir: 'any', to: { x: tp.x, y: tp.y, A, climb: tp.climb ?? null }, back: true };
     this.backGlow = this.add.image(x, iy - 80, 'fx_glow').setTint(0x9ac8ff).setBlendMode('ADD').setScale(2.4, 4).setAlpha(0.4).setDepth(iy - 1);
     this.portals.push(p); this.backPortal = p;
   }
@@ -575,6 +575,11 @@ export class GameScene extends Phaser.Scene {
     this.warping = true;
     const cam = this.cameras.main;
     cam.fadeOut(260, 0, 0, 0);
+    // портал назад на Столп: снова подъём, на той же высоте
+    if (p.to.climb != null && this.climb) {
+      this.time.delayedCall(280, () => { this.goTo(this.climb.entrance.x - 90, 600); this.climb.enter(); this.climb.progress = p.to.climb; cam.fadeIn(320, 0, 0, 0); this.warping = false; });
+      return;
+    }
     this.time.delayedCall(280, () => {
       this.goTo(p.to.x, p.to.y, p.to.A);
       cam.fadeIn(320, 0, 0, 0);

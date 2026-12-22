@@ -70,7 +70,7 @@ export function showMenu(root, { onPlay, onCreate }) {
         <div class="cside">
           <div class="cpick">${picks()}</div>
           <div class="cinfo fade">
-            <h2>${open ? '' : '🔒 '}${esc(L.name)}</h2>
+            <h2>${esc(L.name)}</h2>
             <p class="ctag">${esc(L.desc)}</p>
             <p class="clore">${esc(L.lore)}</p>
             <h4>Особенность: ${esc(L.feat)}</h4>
