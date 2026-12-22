@@ -1,6 +1,6 @@
 // Игровая сцена: широкая дорога (псевдо-3D), пять краёв, деревни, бой, лут, тайны.
 import Phaser from 'phaser';
-import { VIEW_H, GROUND_TOP, LANE_TOP, LANE_BOT, SEG, VILLAGE_W, BIOMES, MONSTERS, VILLAGE_NPCS, WORLD_LEN, ELDER, RUMORS, SECRETS, ENDING, CAMP, villageX, villageLayout, biomeOf, inVillage, bossX, depthScale, AREAS, areaAt, diffName, MAX_DIFF, LINKS, EXIT, BOSS_AT, wallX, roadLevel } from './world.js';
+import { VIEW_H, GROUND_TOP, LANE_TOP, LANE_BOT, SEG, VILLAGE_W, BIOMES, MONSTERS, VILLAGE_NPCS, WORLD_LEN, ELDER, RUMORS, SECRETS, ENDING, CAMP, villageX, villageLayout, biomeOf, inVillage, bossX, depthScale, AREAS, areaAt, diffName, MAX_DIFF, LINKS, EXIT, BOSS_AT, wallX, roadLevel, CLIMB } from './world.js';
 import { CLASSES } from './classes.js';
 import { Weather } from './weather.js';
 import { Obstacles } from './obstacles.js';
@@ -8,6 +8,7 @@ import { Arena } from './arena.js';
 import { Sea, pierTextures } from './sea.js';
 import { Tide } from './tide.js';
 import { Sky, cloudRoadTextures } from './sky.js';
+import { Climb } from './climb.js';
 import { RARITY, makeItem, UNIQUES, rollRarity, EPOCH_BY_ID, SLOTS, setLootBiome, setLootDiff } from './items.js';
 import { buildTextures } from './tex.js';
 import { Rig, Puppet } from './rig.js';
@@ -23,7 +24,7 @@ import { pickAllowed, num, H, bus, stats, skillStats, skillDefOf, xpNeed, addToB
 
 export const G = { paused: false, scene: null };
 const ell = (a, x, y) => Math.hypot(a.x - x, (a.y - y) * 2.2);
-const clampY = (y) => Phaser.Math.Clamp(y, LANE_TOP, LANE_BOT);
+const clampY = (y) => (CLIMB.on ? Phaser.Math.Clamp(y, CLIMB.top, CLIMB.bot) : Phaser.Math.Clamp(y, LANE_TOP, LANE_BOT));
 const ART = () => window.ASH_ART || {};
 
 // дальние приёмы боссов краёв: снаряд (бросок/с неба) или удар из-под земли, цвет круга
@@ -156,6 +157,7 @@ export class GameScene extends Phaser.Scene {
     if (BIOMES.some((B) => B.underwater || B.tides)) { this.sea = new Sea(this); this.sea.build(); }
     if (BIOMES.some((B) => B.tides)) this.tide = new Tide(this);
     if (BIOMES.some((B) => B.wind || B.gaps)) { this.sky = new Sky(this); this.sky.build(); }
+    if (BIOMES.some((B) => B.vertical)) this.climb = new Climb(this);
 
     const cam = this.cameras.main;
     this.setBounds(null);
@@ -566,6 +568,7 @@ export class GameScene extends Phaser.Scene {
     this.portalGlow = this.portals.filter((p) => p.key === 'p_portal').map((p) => this.add.image(p.x, p.iy - 80, 'fx_glow').setTint(0x9ac8ff).setBlendMode('ADD').setScale(2.4, 4).setAlpha(0.4).setDepth(p.iy - 1));
   }
   usePortal(p) {
+    if (p.climb) { this.moveTarget = null; this.climb?.start(); return; }
     if (this.warping) return;
     if (p.back) { H.s.tpBack = null; this.time.delayedCall(320, () => this.placeBackPortal()); }
     this.warping = true;
@@ -840,6 +843,8 @@ export class GameScene extends Phaser.Scene {
       cd: rnd(0.3, def.atkCd), stun: 0, slow: 0, slowT: 0, dots: [], vuln: 0, vulnT: 0, weak: 0, weakT: 0, attacking: 0,
       spacing: rnd(-10, 40), laneOff: rnd(-40, 40), bar: this.add.graphics().setDepth(4500), aloft,
     };
+    // враг падает на дорогу сверху из-за края экрана
+    if (opt.drop) { e.drop = { t: -rnd(0, 0.5), dur: 0.75, h: y - this.cameras.main.scrollY + 260 }; rig.y = y - e.drop.h; }
     if (def.champ) { rig.tintAll = 0xffd890; rig.restoreTint(); }
     this.enemies.push(e);
     if (def.boss || def.champ) bus.emit('boss', e);
@@ -897,7 +902,8 @@ export class GameScene extends Phaser.Scene {
       const len = Math.hypot(dx, dy) || 1;
       const v = 270 * st.speed * (1 + this.stk.mod('speed')) * (this.obs.hang ? 0.6 : 1) * (this.tide?.inWater(this.hy) ? 0.65 : 1);
       let nx = hero.x + (dx / len) * v * dt;
-      let ny = clampY(this.hy + (dy / len) * v * 0.65 * dt);
+      this.lastDy = dy;
+      let ny = clampY(this.hy + (dy / len) * v * (CLIMB.on ? 1 : 0.65) * dt);
       [nx, ny] = this.obs.constrain(hero.x, nx, ny);
       if (this.sky && !this.arena?.on) [nx, ny] = this.sky.constrain(hero.x, this.hy, nx, ny);
       const lim = this.limitX();
@@ -963,7 +969,7 @@ export class GameScene extends Phaser.Scene {
     this.updateProjectiles(dt);
     this.updateZones(dt);
     this.updateLoot(dt);
-    if (!this.arena?.on) this.updateSpawns(dt);
+    if (!this.arena?.on && !this.climb?.on) this.updateSpawns(dt);
     this.arena?.update(dt);
     this.updateNpcs(dt);
     this.corpses = this.corpses.filter((c) => { c.t -= dt; if (c.t <= 0) { c.g?.destroy(); return false; } return true; });
@@ -986,6 +992,7 @@ export class GameScene extends Phaser.Scene {
     this.sea?.update(dt);
     this.tide?.update(dt);
     this.sky?.update(dt);
+    this.climb?.update(dt);
     this.weather?.update(dt, BIOMES[this.area ? this.area.bi : biomeOf(hero.x)]?.id, this.area?.kind === 'cave');
     this.saveT += dt; if (this.saveT > 8) { this.saveT = 0; save(); }
     this.hudT += dt; if (this.hudT > 0.08) { this.hudT = 0; bus.emit('hud', this.hudData()); }
@@ -994,6 +1001,13 @@ export class GameScene extends Phaser.Scene {
   // Границы движения: конец дороги, босс, завал
   limitX() {
     if (this.arena?.on) return this.arena.maxX();
+    if (this.climb?.on) return this.climb.maxX();
+    const base = this.limitXBase();
+    // за деревней Столпа обычной дороги нет: путь только через врата подъёма
+    if (this.climb && !this.area && biomeOf(this.hero.x) === this.climb.bi()) return Math.min(this.climb.villageEnd(), base);
+    return base;
+  }
+  limitXBase() {
     const s = H.s, x = this.hero.x;
     if (this.area) {
       const A = this.area, spot = BOSS_AT[A.bi];
@@ -1014,6 +1028,7 @@ export class GameScene extends Phaser.Scene {
   }
   minX() {
     if (this.arena?.on) return this.arena.minX();
+    if (this.climb?.on) return this.climb.minX();
     if (this.area) return this.area.x0 + 60;
     const x = this.hero.x, bi = biomeOf(x);
     if (EXIT[bi] !== 'm' && x >= wallX(bi)) return wallX(bi) + 90;
@@ -1361,6 +1376,15 @@ export class GameScene extends Phaser.Scene {
       if (e.vulnT > 0) { e.vulnT -= dt; if (e.vulnT <= 0) { e.vuln = 0; e.weak = 0; e.rig.tintAll = e.def.tint && !(e.rig instanceof Puppet) ? e.def.tint : null; e.rig.restoreTint(); } }
       e.cd -= dt;
       const place = () => { e.rig.x = e.x; e.rig.y = e.y; e.rig.root.setDepth(e.y); e.rig.root.setScale(depthScale(e.y)); };
+      if (e.drop) {
+        const D = e.drop; D.t += dt; const k = Phaser.Math.Clamp(D.t / D.dur, 0, 1);
+        place(); e.rig.y = e.y - D.h * (1 - k * k); e.rig.update(dt, 0); e.bar.clear();
+        if (k >= 1) {
+          e.drop = null; this.ringFx(e.x, e.y, 0xc0f0ff, 110, 0.6); this.cameras.main.shake(70, 0.0015);
+          if (Math.abs(hero.x - e.x) < 90 && Math.abs(this.hy - e.y) < 60 && this.jumpY > -60) this.hitHero(e.dmg * 0.8, e);
+        }
+        continue;
+      }
       if (e.stun > 0) { e.stun -= dt; e.rig.update(dt, 0); place(); this.drawBar(e); continue; }
       // цель — ближайший из героя и прислужников
       let tgt = { x: hero.x, y: this.hy, hero: true };
@@ -1552,10 +1576,11 @@ export class GameScene extends Phaser.Scene {
     }
     if (inVillage(hero.x)) return;
     const alive = this.enemies.filter((e) => e.hp > 0).length;
+    const rain = !!BIOMES[biomeOf(hero.x)]?.vertical && !this.area; // Столп Света: враги сыплются сверху
     this.spawns = this.spawns.filter((sp) => {
-      if (Math.abs(sp.x - hero.x) < W * 0.75 && alive < 9 && biomeOf(sp.x) === biomeOf(hero.x)) {
+      if (Math.abs(sp.x - hero.x) < W * 0.75 && alive < (rain ? 12 : 9) && biomeOf(sp.x) === biomeOf(hero.x)) {
         const side = sp.x >= hero.x ? 1 : -1;
-        sp.group.forEach((t, i) => this.spawnEnemy(t, sp.champ ? sp.x : hero.x + side * (W * 0.62 + i * 70 + rnd(0, 40)), rnd(LANE_TOP, LANE_BOT), { elite: sp.elite, champ: sp.champ }));
+        sp.group.forEach((t, i) => this.spawnEnemy(t, sp.champ ? sp.x : rain ? hero.x + side * rnd(160, W * 0.42) : hero.x + side * (W * 0.62 + i * 70 + rnd(0, 40)), rnd(LANE_TOP, LANE_BOT), { elite: sp.elite, champ: sp.champ, drop: rain }));
         if (sp.champ) { bus.emit('toast', 'Вожак преграждает путь!'); sfx.horn(); }
         return false;
       }
@@ -1563,6 +1588,18 @@ export class GameScene extends Phaser.Scene {
     });
     if (this.area) return;
     this.ambush -= dt;
+    if (rain && this.ambush <= 0) {
+      // постоянный дождь из врагов: по 2–4 каждые несколько секунд, прямо в кадр
+      this.ambush = rnd(3.5, 6);
+      if (alive < 10) {
+        const B = BIOMES[biomeOf(hero.x)];
+        for (let i = 0; i < rint(2, 4); i++) {
+          const x = hero.x + rnd(-W * 0.42, W * 0.45);
+          if (!inVillage(x) && biomeOf(x) === biomeOf(hero.x)) this.spawnEnemy(pick(B.monsters), x, rnd(LANE_TOP, LANE_BOT), { drop: true });
+        }
+      }
+      return;
+    }
     if (this.ambush <= 0) {
       this.ambush = rnd(12, 18);
       if (alive < 4) {

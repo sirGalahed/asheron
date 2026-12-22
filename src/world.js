@@ -9,7 +9,9 @@ export const LANE_BOT = 690;       // ближний к зрителю край 
 export const SEG = 15000;           // длина отрезка «деревня + край»
 export const VILLAGE_W = 3000;
 
-export const depthScale = (y) => 0.9 + 0.16 * (y - LANE_TOP) / (LANE_BOT - LANE_TOP);
+// подъём по Столпу Света: дорога вертикальная, высота по экрану другая, перспективы нет
+export const CLIMB = { on: false, top: -4000, bot: 5000 }; // на подъёме враги уезжают вверх и вниз вместе с путём
+export const depthScale = (y) => (CLIMB.on ? 1 : 0.9 + 0.16 * (y - LANE_TOP) / (LANE_BOT - LANE_TOP));
 
 export const BIOMES = [
   {

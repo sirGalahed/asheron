@@ -1,0 +1,178 @@
+// Столп Света: подъём по вертикальной дороге. Камера стоит на месте, дорога — полоса посередине экрана,
+// слева и справа ограничена краями. Герой идёт вверх — мир прокручивается вниз; враги сыплются сверху.
+// На вершине ждёт босс края.
+import Phaser from 'phaser';
+import { VIEW_H, VILLAGE_W, BIOMES, MONSTERS, CLIMB, biomeOf, inVillage, villageX } from './world.js';
+import { H, bus, rnd, rint, pick } from './state.js';
+
+const HALF = 250;           // полуширина дороги
+const HERO_Y = 610;         // герой всегда на своём обычном месте на экране
+const HEIGHT = 9000;        // высота Столпа в пикселях подъёма
+
+export class Climb {
+  constructor(scene) { this.g = scene; this.on = false; this.progress = 0; this.layers = []; this.spawnT = 2; this.buildEntrance(); }
+
+  // вход на Столп — врата в деревне у её правого края
+  buildEntrance() {
+    const g = this.g, bi = this.bi(); if (bi < 0) return;
+    const x = villageX(bi) + VILLAGE_W - 110, iy = 526;
+    const key = g.textures.exists('p_dungeon_4') ? 'p_dungeon_4' : 'p_up';
+    const img = g.add.image(x, iy, key).setOrigin(0.5, 1).setDepth(iy - 220);
+    if (g.textures.exists('p_dungeon_4')) img.setScale(300 / img.height);
+    const name = 'Подъём на Столп Света  ▲';
+    const label = g.add.text(x, iy - 330, name, { fontFamily: 'Georgia, serif', fontSize: '19px', color: '#cfefff', stroke: '#0a1020', strokeThickness: 5, align: 'center' }).setOrigin(0.5).setDepth(4000).setAlpha(0);
+    this.entrance = { kind: 'portal', climb: true, x, iy, ay: 548, dir: 'up', name, img, label, lh: 330 };
+    g.portals.push(this.entrance);
+  }
+  villageEnd() { const bi = this.bi(); return villageX(bi) + VILLAGE_W + 140; }
+
+  bi() { return BIOMES.findIndex((B) => B.vertical); }
+  entryX() { const bi = this.bi(); return villageX(bi) + VILLAGE_W + 500; }
+  // середина подъёма — там, где рядом нет ни ловушек, ни книг, ни порталов
+  spot() {
+    const g = this.g, bi = this.bi(), busy = [];
+    if (g.obs) { g.obs.bars.forEach((b) => busy.push(b.x)); g.obs.traps.forEach((t) => busy.push(t.x)); g.obs.items.forEach((n) => busy.push(n.x)); }
+    (g.portals || []).forEach((p) => busy.push(p.x)); (g.npcs || []).forEach((n) => busy.push(n.x));
+    let best = this.entryX() + 1500, bd = -1;
+    for (let x = this.entryX() + 800; x < villageX(bi) + 12000; x += 50) {
+      const d = Math.min(4000, ...busy.map((q) => Math.abs(q - x)));
+      if (d > bd) { bd = d; best = x; }
+    }
+    return best;
+  }
+  start() { if (!this.on && !this.g.arena?.on) this.enter(); }
+
+  enter() {
+    const g = this.g, cam = g.cameras.main;
+    this.on = true; CLIMB.on = true;
+    this.cx = this.spot();
+    g.hero.x = this.cx; g.hy = HERO_Y; this.progress = 0;
+    cam.stopFollow(); cam.centerOn(this.cx, VIEW_H / 2);
+    if (g.obs) g.obs.off = true;
+    g.clearField?.();
+    (g.sets?.[g.curKey]?.layers || []).forEach((l) => l.s.setVisible(false));
+    this.build();
+    this.showHud(true);
+    bus.emit('toast', 'Столп Света. Путь только вверх.');
+  }
+  leave(toX) {
+    const g = this.g;
+    this.on = false; CLIMB.on = false;
+    this.layers.forEach((o) => o.destroy()); this.layers = [];
+    if (g.obs) g.obs.off = false;
+    (g.sets?.[g.curKey]?.layers || []).forEach((l) => l.s.setVisible(true).setAlpha(1));
+    g.hero.x = toX; g.hy = Phaser.Math.Clamp(g.hy, 528, 690);
+    g.cameras.main.startFollow(g.hero.root, true, 0.12, 0);
+    this.showHud(false);
+  }
+
+  minX() { return this.cx - HALF; }
+  maxX() { return this.cx + HALF; }
+
+  // экран: в центре дорога, по бокам — потоки энергии; всё прокручивается вниз по мере подъёма
+  build() {
+    const g = this.g, W = g.cameras.main.width;
+    textures(g);
+    const add = (key, x, w, f, d) => { const o = g.add.tileSprite(x, 0, w, VIEW_H, key).setOrigin(0.5, 0).setScrollFactor(0).setDepth(d); o.f = f; this.layers.push(o); return o; };
+    // бока — поверх мира: за краями дороги ничего лишнего не видно
+    const side = (W / 2 - HALF);
+    add('cl_far', side / 2, side, 0.12, 4300); add('cl_far', W - side / 2, side, 0.12, 4300);
+    add('cl_stream', W / 2 - HALF - 170, 300, 0.5, 4301);
+    add('cl_stream', W / 2 + HALF + 170, 300, 0.5, 4301).setFlipX(true);
+    add('cl_edge', W / 2 - HALF - 30, 70, 1, 4302);
+    add('cl_edge', W / 2 + HALF + 30, 70, 1, 4302).setFlipX(true);
+    add('cl_road', W / 2, HALF * 2, 1, -185);
+  }
+
+  update(dt) {
+    if (!this.on) return;
+    const g = this.g, hero = g.hero;
+    // фоны края могли догрузиться и показаться — на подъёме их не видно
+    for (const set of Object.values(g.sets || {})) for (const l of set.layers) if (l.s.visible) l.s.setVisible(false);
+    // вверх/вниз — едет путь: герой остаётся на месте, а всё остальное смещается
+    const d = HERO_Y - g.hy;   // > 0 — шаг вверх
+    g.hy = HERO_Y;
+    if (d) {
+      const nd = Phaser.Math.Clamp(this.progress + d, 0, HEIGHT) - this.progress;
+      if (d < 0 && this.progress <= 0) { this.leave(this.entrance.x - 90); return; } // в самом низу — назад на обычную дорогу
+      this.progress += nd;
+      for (const e of g.enemies) e.y += nd;
+      if (g.moveTarget) g.moveTarget.y += nd; // точка клика едет вместе с путём — герой «идёт» к ней, пока путь прокручивается
+      for (const p of g.projectiles) { p.y += nd; if (p.sp) p.sp.y += nd; }
+      for (const l of g.loot) { l.y += nd; l.sp?.setY(l.sp.y + nd); l.glow?.setY(l.glow.y + nd); }
+    }
+    for (const o of this.layers) o.tilePositionY = -this.progress * o.f;
+    // враги не выходят за края дороги
+    for (const e of g.enemies) if (e.hp > 0) e.x = Phaser.Math.Clamp(e.x, this.minX() + 20, this.maxX() - 20);
+    // кто уехал вниз за край — исчезает
+    for (const e of g.enemies) if (e.hp > 0 && !e.def.boss && e.y > VIEW_H + 120) { e.hp = 0; e.rig.destroy(); e.bar.destroy(); }
+    g.enemies = g.enemies.filter((e) => e.hp > 0 || e.rig.dead);
+    // дождь из врагов сверху
+    const B = BIOMES[this.bi()];
+    const alive = g.enemies.filter((e) => e.hp > 0).length;
+    this.spawnT -= dt;
+    if (this.spawnT <= 0 && this.progress < HEIGHT - 200) {
+      this.spawnT = rnd(2.2, 3.6);
+      if (alive < 12) for (let i = 0; i < rint(2, 4); i++) g.spawnEnemy(pick(B.monsters), this.cx + rnd(-HALF + 40, HALF - 40), rnd(160, 360), { drop: true });
+    }
+    // вершина: босс
+    if (this.progress >= HEIGHT - 200 && !this.bossOut && !H.s.bosses.includes(this.bi())) {
+      this.bossOut = true;
+      g.spawnEnemy(B.boss, this.cx, 260, { drop: true });
+      bus.emit('toast', `${MONSTERS[B.boss].name} ждёт на вершине!`);
+    }
+    this.drawHud();
+  }
+
+  showHud(v) {
+    if (!this.el) { this.el = document.createElement('div'); this.el.id = 'climb'; document.body.appendChild(this.el); }
+    this.el.hidden = !v;
+  }
+  drawHud() {
+    const k = Math.min(1, this.progress / HEIGHT);
+    this.el.innerHTML = `<b>Высота: ${Math.round(k * 100)}%</b><i style="height:${Math.round(k * 100)}%"></i>`;
+  }
+}
+
+function textures(g) {
+  const mk = (key, w, h, draw) => { if (g.textures.exists(key)) return; const cv = document.createElement('canvas'); cv.width = w; cv.height = h; draw(cv.getContext('2d'), w, h); g.textures.addCanvas(key, cv); };
+  let seed = 3; const r = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  // бездна по бокам: тёмно-синее небо, звёзды, туманности
+  mk('cl_far', 1024, 1024, (c, w, h) => {
+    const gr = c.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, '#061232'); gr.addColorStop(0.5, '#0c2456'); gr.addColorStop(1, '#061232'); c.fillStyle = gr; c.fillRect(0, 0, w, h);
+    for (let i = 0; i < 600; i++) { c.fillStyle = `rgba(200,230,255,${0.3 + r() * 0.7})`; c.fillRect(r() * w, r() * h, 1 + r() * 2, 1 + r() * 2); }
+    c.filter = 'blur(34px)';
+    for (let i = 0; i < 12; i++) { c.fillStyle = `rgba(${60 + r() * 60},${120 + r() * 80},255,0.2)`; c.beginPath(); c.ellipse(r() * w, r() * h, 60, 240, 0, 0, 7); c.fill(); }
+    c.filter = 'none';
+  });
+  // поток энергии: светящиеся жгуты вверх
+  mk('cl_stream', 300, 1024, (c, w, h) => {
+    c.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < 18; i++) {
+      const x = w * (0.1 + r() * 0.8), a = 0.15 + r() * 0.35, wd = 2 + r() * 10;
+      c.strokeStyle = `rgba(${120 + r() * 80},${210 + r() * 45},255,${a})`; c.lineWidth = wd; c.filter = `blur(${wd * 0.6}px)`;
+      c.beginPath(); c.moveTo(x, 0); for (let y = 0; y <= h; y += 64) c.lineTo(x + Math.sin((y / h) * Math.PI * 2 * (1 + (i % 3))) * 22, y); c.stroke();
+    }
+    c.filter = 'none';
+  });
+  // края дороги: стена кристаллов
+  mk('cl_edge', 70, 512, (c, w, h) => {
+    c.fillStyle = '#0e1e44'; c.fillRect(0, 0, w, h);
+    for (let i = 0; i < 26; i++) {
+      const y = r() * h, len = 30 + r() * 50, th = 10 + r() * 20;
+      const gr = c.createLinearGradient(0, y, len, y); gr.addColorStop(0, '#1a3a7a'); gr.addColorStop(1, '#c8f4ff');
+      c.fillStyle = gr; c.beginPath(); c.moveTo(0, y - th / 2); c.lineTo(len, y - th * 0.1); c.lineTo(len * 0.9, y + th * 0.2); c.lineTo(0, y + th / 2); c.fill();
+    }
+    const gl = c.createLinearGradient(w - 8, 0, w, 0); gl.addColorStop(0, 'rgba(140,240,255,0)'); gl.addColorStop(1, 'rgba(160,245,255,0.9)'); c.fillStyle = gl; c.fillRect(w - 8, 0, 8, h);
+  });
+  // дорога: плиты светлого камня со светящимися швами
+  mk('cl_road', 500, 512, (c, w, h) => {
+    c.fillStyle = '#26385c'; c.fillRect(0, 0, w, h);
+    for (let y = 0; y < h; y += 64) for (let x = (y / 64) % 2 ? -60 : 0; x < w; x += 125) {
+      const gr = c.createLinearGradient(x, y, x + 125, y + 64); gr.addColorStop(0, '#5a7ab0'); gr.addColorStop(1, '#3a5488');
+      c.fillStyle = gr; c.fillRect(x + 3, y + 3, 119, 58);
+    }
+    c.globalCompositeOperation = 'lighter'; c.strokeStyle = 'rgba(140,240,255,0.55)'; c.lineWidth = 2;
+    for (let y = 0; y <= h; y += 64) { c.beginPath(); c.moveTo(0, y); c.lineTo(w, y); c.stroke(); }
+  });
+}
