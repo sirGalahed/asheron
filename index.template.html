@@ -651,6 +651,18 @@ body:not(.portrait) #stk{left:11%;bottom:calc(100% - 4px)}
 #hud .btns button.rast img{display:block;width:100%;height:100%;object-fit:cover}
 #hud .btns button.rast:hover{filter:brightness(1.25) drop-shadow(0 0 6px #ffd23a88)}
 #hud .btns button.rast.off img{filter:grayscale(1) brightness(.55)}
+#hud .btns #b-sk.pts{animation:pulse 1.4s ease-in-out infinite}
+#modal.charm .panel{width:min(1040px,100%)}
+.charv{display:flex;gap:20px;align-items:stretch}
+.charimg{flex:0 0 min(300px,34%);border:1px solid #6a5020;box-shadow:0 0 18px #000a;overflow:hidden;border-radius:3px}
+.charimg img{display:block;width:100%;height:100%;max-height:420px;object-fit:cover;object-position:50% 15%}
+.charinfo{flex:1}.charinfo h3{margin:0 0 4px;font:700 28px var(--fh);color:#e8cf8a}
+.cstats{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:10px 18px;margin-top:14px}
+.cstats section{background:#120c08cc;border:1px solid #4a3418;padding:8px 12px;border-radius:3px}
+.cstats h4{margin:0 0 6px;font:700 15px var(--fh);color:#e8cf8a;border-bottom:1px solid #4a3418;padding-bottom:4px}
+.cstats section>div{display:flex;justify-content:space-between;gap:10px;font-size:14px;line-height:1.7;color:#cfc2a8}
+.cstats section>div b{color:#f4e6c4;font-weight:600;text-align:right}
+body.portrait .charv{flex-direction:column}body.portrait .charimg{flex-basis:auto;max-height:260px}
 #hud .btns #b-plus.rast{width:calc(var(--hw) * .032);height:calc(var(--hw) * .032);min-width:34px;min-height:34px;animation:pulse 1.4s ease-in-out infinite}
 body.portrait #hud .btns button.rast{width:44px;height:44px}
 

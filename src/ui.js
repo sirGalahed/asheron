@@ -2,13 +2,14 @@ import { CLASS_BUFF } from './buffs.js';
 // DOM-интерфейс в духе Diablo.
 import { CLASSES, CLASS_IDS, MAX_RANK, MAX_EXT } from './classes.js';
 import { RARITY, SLOTS, SLOT_NAMES, AFFIX, UNIQUE_BY_ID, EPOCH_BY_ID, STYLES, STYLE_NAMES, itemPower } from './items.js';
-import { BIOMES, SECRETS, diffName, DIFFS, MAX_DIFF, CAMP, VICTORY_TEXT } from './world.js';
+import { BIOMES, SECRETS, diffName, DIFFS, MAX_DIFF, CAMP, VICTORY_TEXT, CAMPAIGNS } from './world.js';
 import { LOCKED, unlock, rewardOf } from './unlocks.js';
+import { LORE } from './menu.js';
 import { randomName, cleanName } from './names.js';
 import { perksFor } from './perks.js';
 import { NET, sendChat, player, savePlayer, arenaSend } from './net.js';
 import { localBoard } from './arena.js';
-import { pickAllowed, num, H, bus, stats, learnedSkills, skillIds, skillDefOf, canRank, canExt, canPerk, respec, respecRefund, spentPoints, equip, unequip, repairCost, refreshShop, save, BAG_SIZE, sellPrice, canEquip } from './state.js';
+import { pickAllowed, num, H, bus, stats, learnedSkills, skillIds, skillDefOf, canRank, canExt, canPerk, respec, respecRefund, spentPoints, equip, unequip, repairCost, refreshShop, save, BAG_SIZE, sellPrice, canEquip, xpNeed } from './state.js';
 import { itemIcon, skillIcon, ART } from './tex.js';
 import { G } from './game.js';
 import { toggleSound, soundOn, toggleMusic, musicOnNow, sfx } from './audio.js';
@@ -31,22 +32,24 @@ export function initUI() {
       <div class="xp"><i></i><span></span></div><b class="lvlb" title="Уровень героя"></b><div id="stk"><i></i><b>0</b><span></span></div>
       <div class="bar">${[0, 1, 2, 3, 4].map((i) => `<button class="slot" data-slot="${i}"><img alt=""><i class="cd"></i><em>${i + 1}</em></button>`).join('')}</div>
       <div class="btns">
+        <button id="b-char" class="ib" title="Персонаж (C)" aria-label="Персонаж"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="10" r="5" fill="currentColor"/><path d="M6 28c0-6 4-10 10-10s10 4 10 10z" fill="currentColor"/></svg></button>
         <button id="b-inv" class="ib" title="Сумка (I)" aria-label="Сумка"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M11 10c0-4 2-6 5-6s5 2 5 6" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M6 12h20l-2 15H8z" fill="currentColor" opacity=".9"/><path d="M6 12h20" stroke="#2a1a0a" stroke-width="1.5"/><rect x="13" y="16" width="6" height="5" rx="1" fill="#2a1a0a"/></svg></button>
         <button id="b-sk" class="ib" title="Навыки (K)" aria-label="Навыки"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="9" r="4" fill="currentColor"/><circle cx="8" cy="23" r="4" fill="currentColor"/><circle cx="24" cy="23" r="4" fill="currentColor"/><path d="M16 13v4M16 17l-6 3M16 17l6 3" stroke="currentColor" stroke-width="2.4" fill="none"/></svg></button>
         <button id="b-plus" class="plus" title="Есть очки навыков" hidden>+</button>
         <button id="b-mus" class="ib" title="Музыка" aria-label="Музыка">♪</button>
         <button id="b-snd" class="ib" title="Звуки" aria-label="Звуки"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M12 22V8l13-3v14" fill="none" stroke="currentColor" stroke-width="2.6"/><ellipse cx="9" cy="22" rx="4" ry="3.2" fill="currentColor"/><ellipse cx="22" cy="19" rx="4" ry="3.2" fill="currentColor"/></svg></button>
         <button id="b-tp" class="ib" title="Портал в деревню (T)" aria-label="Портал в деревню"><svg viewBox="0 0 32 32" aria-hidden="true"><ellipse cx="16" cy="25" rx="11" ry="3.5" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M10 25V12a6 6 0 0 1 12 0v13" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M16 8v12M12 14h8" stroke="currentColor" stroke-width="2"/></svg></button>
-        <button id="b-menu" class="ib" title="Главное меню" aria-label="Главное меню"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M7 5h13v22H7z" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M20 5l6 3v19l-6-3" fill="currentColor" opacity=".85"/><circle cx="17" cy="16" r="1.6" fill="currentColor"/></svg></button>
         <button id="b-chat" class="ib" title="Чат (Enter)" aria-label="Чат"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M5 7h22v14H14l-6 5v-5H5z" fill="currentColor"/><path d="M10 12h12M10 16h8" stroke="#2a1a0a" stroke-width="2"/></svg></button>
+        <button id="b-menu" class="ib" title="Главное меню" aria-label="Главное меню"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M7 5h13v22H7z" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M20 5l6 3v19l-6-3" fill="currentColor" opacity=".85"/><circle cx="17" cy="16" r="1.6" fill="currentColor"/></svg></button>
       </div>
     </div>
     <div class="orb mp"><i class="neck"></i><div class="liq"><div class="fill"><i class="wave"></i><i class="b b1"></i><i class="b b2"></i><i class="b b3"></i><i class="b b4"></i><i class="b b5"></i><i class="b b6"></i></div></div><div class="glass"></div><i class="ring"></i><span class="val"></span><b class="pot" title="Зелья маны"></b></div>`;
+  $('#b-char').onclick = () => openCharacter();
   $('#b-inv').onclick = () => openInventory();
   $('#b-sk').onclick = () => openSkills();
   $('#b-plus').onclick = () => openSkills();
   // растровые значки кнопок панели
-  [['b-inv', 'ui_bag'], ['b-sk', 'ui_tree'], ['b-mus', 'ui_music'], ['b-snd', 'ui_sfx'], ['b-tp', 'ui_tp'], ['b-menu', 'ui_menu'], ['b-chat', 'ui_chat'], ['b-plus', 'ui_plus']].forEach(([id, k]) => {
+  [['b-char', 'ui_char'], ['b-inv', 'ui_bag'], ['b-sk', 'ui_tree'], ['b-mus', 'ui_music'], ['b-snd', 'ui_sfx'], ['b-tp', 'ui_tp'], ['b-menu', 'ui_menu'], ['b-chat', 'ui_chat'], ['b-plus', 'ui_plus']].forEach(([id, k]) => {
     const b = document.getElementById(id); if (b && ART()[k]) { b.innerHTML = `<img src="${ART()[k]}" alt="">`; b.classList.add('rast'); }
   });
   // низкий экран (телефон лёжа): кнопки уезжают наверх, чтобы не закрывать бой
@@ -73,6 +76,7 @@ export function initUI() {
     const k = e.key.toLowerCase();
     if (k === 'i' || k === 'ш') modal === 'inv' ? close() : openInventory();
     if (k === 'k' || k === 'л') modal === 'skills' ? close() : openSkills();
+    if (k === 'c' || k === 'с') modal === 'char' ? close() : openCharacter();
   });
   bus.on('hud', renderHud);
   bus.on('levelup', () => { if (learnedSkills().length < 5 && !H.s.freeLearn) { pendingLevelUps++; if (!modal) showLevelUp(); } });
@@ -128,7 +132,9 @@ function renderHud(d) {
     b.classList.toggle('nomana', c.nomana);
     b.title = sdef(c.id).name;
   });
-  $('#b-plus').hidden = !(d.points > 0);
+  // навыки: при свободных очках значок меняется на плюс (отдельной кнопки больше нет)
+  { const sk = $('#b-sk'), pl = d.points > 0; $('#b-plus').hidden = true;
+    if (sk.dataset.plus !== String(pl)) { sk.dataset.plus = String(pl); sk.classList.toggle('pts', pl); sk.title = pl ? `Навыки: свободных очков — ${d.points} (K)` : 'Навыки (K)'; const im = sk.querySelector('img'); const k = pl ? 'ui_plus' : 'ui_tree'; if (im && ART()[k]) im.src = ART()[k]; } }
   $('#top .zone').textContent = `Ур. героя ${d.level} · ${d.zone} · ${d.diff || 'Обычная'}`;
   const gEl = $('#top .gold');
   if (ART().ui_gold) { if (!gEl.firstElementChild) gEl.innerHTML = `<img src="${ART().ui_gold}" alt=""><span></span>`; const n = String(d.gold); if (gEl.lastChild.textContent !== n) gEl.lastChild.textContent = n; }
@@ -138,6 +144,38 @@ function renderHud(d) {
   if (d.prompt && !modal) { p.hidden = false; p.textContent = `↑  ${d.prompt}`; } else p.hidden = true;
   const b = $('#boss');
   if (!b.hidden && G.bossRef) b.querySelector('i').style.width = `${Math.max(0, G.bossRef.hp / G.bossRef.maxHp) * 100}%`;
+}
+
+// ---------- персонаж ----------
+function openCharacter() {
+  const s = H.s, st = stats(), C = CLASSES[s.cls], B = CLASS_BUFF[s.cls] || {}, L = LOCKED[s.cls];
+  const pct = (v) => `${Math.round(v * 100)}%`, n = (v) => Math.round(v).toLocaleString('ru-RU');
+  const avg = ((st.min + st.max) / 2) * st.dmgMul;
+  const row = (k, v) => `<div><span>${esc(k)}</span><b>${v}</b></div>`;
+  const sec = (h, rows) => `<section><h4>${esc(h)}</h4>${rows.join('')}</section>`;
+  const eq = SLOTS.filter((sl) => s.equip[sl]).map((sl) => { const it = s.equip[sl]; return `<div><span>${esc(SLOT_NAMES[sl])}</span><b style="color:${RARITY[it.rarity].color}">${esc(it.name)}</b></div>`; });
+  const learned = learnedSkills().map((id) => `${esc(CLASSES[s.cls].skills[id].name)} ${s.skills[id].r}`).join(', ') || '—';
+  const camp = s.camp || 1, bosses = (s.bosses || []).length;
+  open('char', `
+    <header><h2>${esc(s.name || 'Герой')}</h2></header>
+    <div class="charv">
+      <div class="charimg"><img src="img/cls_${s.cls}.jpg" alt=""></div>
+      <div class="charinfo">
+        <h3>${esc(C.name)} · ур. ${s.level}</h3>
+        <p class="ctag">${esc(C.desc)}</p>
+        <p class="clore">${esc(LORE[s.cls] || L?.lore || '')}</p>
+        <p class="cbuff"><b>${esc(B.n || '')}</b> — ${esc(B.d || '')}</p>
+      </div>
+    </div>
+    <div class="cstats">
+      ${sec('Развитие', [row('Уровень', s.level), row('Опыт', `${n(s.xp)} / ${n(xpNeed(s.level))}`), row('Свободные очки навыков', s.points || 0), row('Золото', n(s.gold)), row('Сложность', esc(diffName(s.diff || 0)))])}
+      ${sec('Жизнь и мана', [row('Здоровье', `${n(s.hp)} / ${n(st.maxHp)}`), row('Мана', `${n(s.mana)} / ${n(st.maxMana)}`), row('Восстановление здоровья', `${st.hpRegen.toFixed(1)}/с`), row('Восстановление маны', `${st.manaRegen.toFixed(1)}/с`), row('Зелья здоровья / маны', `${s.potions?.[0] ?? 0} / ${s.potions?.[1] ?? 0}`)])}
+      ${sec('Атака', [row('Урон оружия', `${st.min}–${st.max}`), row('Бонус к урону', `+${pct(st.dmgMul - 1)}`), row('Средний удар', n(avg)), row('Шанс крита', pct(st.crit)), row('Ускорение перезарядки', pct(st.cdr)), row('Вампиризм', pct(st.leech))])}
+      ${sec('Защита', [row('Броня', n(st.armor)), row('Сопротивление урону', pct(st.res)), row('Шипы', st.thorns ? pct(st.thorns) : '—'), row('Скорость бега', pct(st.speed))])}
+      ${sec('Путь', [row('Кампания', esc(CAMPAIGNS.find((c) => c.id === camp)?.name || '')), row('Боссов повержено', `${bosses} / 5`), row('Записи найдено', `${(s.pages || []).length} / ${SECRETS.length}`), row('Звёзды арены', `${s.stars || 0} / 5`)])}
+      ${sec('Снаряжение', eq.length ? eq : [row('—', 'ничего не надето')])}
+      ${sec('Навыки', [`<p class="hint">${learned}</p>`])}
+    </div>`, 'charm');
 }
 
 // ---------- окна ----------
