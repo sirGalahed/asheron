@@ -63,7 +63,8 @@ export class Sea {
     this.k = Phaser.Math.Clamp(this.k + (on ? dt : -dt) * 1.2, 0, 1);
     const k = this.k;
     this.mul.setAlpha(k * 0.75); this.haze.setAlpha(k * 0.55);
-    this.showAir(k > 0.01);
+    const gills = H.s?.cls === 'tidecaller'; // русалка дышит под водой
+    this.showAir(k > 0.01 && !gills);
     if (k <= 0) { this.bub.clear(); this.spots.forEach((s) => s.setAlpha(0)); this.rays.forEach((r) => r.setAlpha(0)); this.weeds.forEach((w) => w.glow.setVisible(false)); return; }
     const W = cam.width / cam.zoom, L = cam.scrollX;
     // лучи: медленно качаются
@@ -93,7 +94,8 @@ export class Sea {
       }
     }
     // воздух
-    if (on) {
+    if (on && gills) this.air = 1;
+    else if (on) {
       this.air = Math.max(0, this.air - dt / AIR_TIME);
       const hx = g.hero.x, hy = g.hy;
       for (const w of this.weeds) {
