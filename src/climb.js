@@ -91,12 +91,18 @@ export class Climb {
     add('cl_far', side / 2, side, 0.12, -200); add('cl_far', W - side / 2, side, 0.12, -200);
     add('cl_stream', W / 2 - HALF - 170, 300, 0.5, -190);
     add('cl_stream', W / 2 + HALF + 170, 300, 0.5, -190).setFlipX(true);
-    // края дороги — яркие разряды молний вдоль всей высоты, мерцают и перескакивают
+    // края дороги — такие же столбы нестерпимо ярких разрядов, как над вратами подъёма
     this.bolts = [];
-    for (const sx of [-1, 1]) for (let j = 0; j < 2; j++) {
-      const b = g.add.image(W / 2 + sx * (HALF + 14) + sx * j * 18, 0, 'cl_bolt', 0).setOrigin(0.5, 0).setScrollFactor(0).setDepth(-179).setBlendMode('ADD');
-      b.setDisplaySize(110, VIEW_H); if (sx > 0) b.setFlipX(true);
-      this.layers.push(b); this.bolts.push(b);
+    for (const sx of [-1, 1]) {
+      const ex = W / 2 + sx * (HALF + 20);
+      const glow = g.add.image(ex, VIEW_H / 2, 'fx_glow').setScrollFactor(0).setDepth(-179).setBlendMode('ADD').setTint(0xbfefff).setDisplaySize(200, VIEW_H * 1.6).setAlpha(0.85);
+      const core = g.add.image(ex, VIEW_H / 2, 'fx_glow').setScrollFactor(0).setDepth(-179).setBlendMode('ADD').setTint(0xffffff).setDisplaySize(70, VIEW_H * 1.5).setAlpha(0.95);
+      this.layers.push(glow, core); this.bolts.push(glow, core);
+      glow.glowI = 0; core.glowI = 1;
+      for (let j = 0; j < 5; j++) {
+        const b = g.add.image(ex + (j - 2) * 14, 0, 'cl_bolt', j).setOrigin(0.5, 0).setScrollFactor(0).setDepth(-179).setBlendMode('ADD').setDisplaySize(110, VIEW_H);
+        this.layers.push(b); this.bolts.push(b);
+      }
     }
     add('cl_road', W / 2, HALF * 2, 1, -185);
   }
@@ -134,7 +140,7 @@ export class Climb {
     for (const o of this.layers) if (o.tilePositionY !== undefined && o.f !== undefined) o.tilePositionY = -this.progress * o.f;
     // молнии: новый кадр и вспышка несколько раз в секунду
     this.boltT = (this.boltT || 0) - dt;
-    if (this.boltT <= 0) { this.boltT = rnd(0.05, 0.12); for (const b of this.bolts) { b.setFrame(rint(0, 5)); b.setAlpha(rnd(0.55, 1)); b.setFlipY(Math.random() < 0.5); } }
+    if (this.boltT <= 0) { this.boltT = rnd(0.05, 0.12); for (const b of this.bolts) { if (b.glowI !== undefined) { b.setAlpha(b.glowI ? rnd(0.85, 1) : rnd(0.65, 0.95)); continue; } b.setFrame(rint(0, 5)).setFlipX(Math.random() < 0.5).setFlipY(Math.random() < 0.5).setAlpha(rnd(0.7, 1)); } }
     // враги не выходят за края дороги
     for (const e of g.enemies) if (e.hp > 0 && !e.rig.fly) e.x = Phaser.Math.Clamp(e.x, this.minX() + 20, this.maxX() - 20); // пешие — только по дороге
     // кто уехал вниз за край — исчезает
