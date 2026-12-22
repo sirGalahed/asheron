@@ -15,7 +15,7 @@ export class Climb {
   // вход на Столп — врата в деревне у её правого края
   buildEntrance() {
     const g = this.g, bi = this.bi(); if (bi < 0) return;
-    const x = villageX(bi) + VILLAGE_W - 110, iy = 526;
+    const x = villageX(bi) + VILLAGE_W + 400, iy = 526; // правее статуи Судии
     const key = g.textures.exists('p_dungeon_4') ? 'p_dungeon_4' : 'p_up';
     const img = g.add.image(x, iy, key).setOrigin(0.5, 1).setDepth(iy - 220);
     if (g.textures.exists('p_dungeon_4')) img.setScale(300 / img.height);
@@ -23,8 +23,20 @@ export class Climb {
     const label = g.add.text(x, iy - 330, name, { fontFamily: 'Georgia, serif', fontSize: '19px', color: '#cfefff', stroke: '#0a1020', strokeThickness: 5, align: 'center' }).setOrigin(0.5).setDepth(4000).setAlpha(0);
     this.entrance = { kind: 'portal', climb: true, x, iy, ay: 548, dir: 'up', name, img, label, lh: 330 };
     g.portals.push(this.entrance);
+    // от врат вверх, за край экрана, бьёт столб из нестерпимо ярких разрядов
+    textures(g);
+    const top = -260, bot = iy - 150, h = bot - top;
+    this.beam = [];
+    const glow = g.add.image(x, bot, 'fx_glow').setOrigin(0.5, 1).setBlendMode('ADD').setTint(0xbfefff).setDepth(iy - 221).setDisplaySize(260, h + 120).setAlpha(0.85);
+    const core = g.add.image(x, bot, 'fx_glow').setOrigin(0.5, 1).setBlendMode('ADD').setTint(0xffffff).setDepth(iy - 221).setDisplaySize(90, h + 60).setAlpha(0.95);
+    this.beam.push(glow, core);
+    for (let j = 0; j < 5; j++) {
+      const b = g.add.image(x + (j - 2) * 16, bot, 'cl_bolt', j).setOrigin(0.5, 1).setBlendMode('ADD').setDepth(iy - 221).setDisplaySize(120, h);
+      this.beam.push(b);
+    }
+    this.beamT = 0;
   }
-  villageEnd() { const bi = this.bi(); return villageX(bi) + VILLAGE_W + 140; }
+  villageEnd() { const bi = this.bi(); return villageX(bi) + VILLAGE_W + 620; } // деревня продолжается до врат подъёма
 
   bi() { return BIOMES.findIndex((B) => B.vertical); }
   entryX() { const bi = this.bi(); return villageX(bi) + VILLAGE_W + 500; }
@@ -48,7 +60,7 @@ export class Climb {
     this.cx = this.spot();
     g.hero.x = this.cx; g.hy = HERO_Y; this.progress = 0;
     cam.stopFollow(); cam.centerOn(this.cx, VIEW_H / 2);
-    if (g.obs) g.obs.off = true;
+    if (g.obs) { g.obs.off = true; g.obs.setShown(false); }
     g.clearField?.();
     (g.sets?.[g.curKey]?.layers || []).forEach((l) => l.s.setVisible(false));
     this.build();
@@ -59,7 +71,7 @@ export class Climb {
     const g = this.g;
     this.on = false; CLIMB.on = false;
     this.layers.forEach((o) => o.destroy()); this.layers = [];
-    if (g.obs) g.obs.off = false;
+    if (g.obs) { g.obs.off = false; g.obs.setShown(true); }
     (g.sets?.[g.curKey]?.layers || []).forEach((l) => l.s.setVisible(true).setAlpha(1));
     g.hero.x = toX; g.hy = Phaser.Math.Clamp(g.hy, 528, 690);
     g.cameras.main.startFollow(g.hero.root, true, 0.12, 0);
@@ -79,12 +91,30 @@ export class Climb {
     add('cl_far', side / 2, side, 0.12, -200); add('cl_far', W - side / 2, side, 0.12, -200);
     add('cl_stream', W / 2 - HALF - 170, 300, 0.5, -190);
     add('cl_stream', W / 2 + HALF + 170, 300, 0.5, -190).setFlipX(true);
-    add('cl_edge', W / 2 - HALF - 30, 70, 1, -180);
-    add('cl_edge', W / 2 + HALF + 30, 70, 1, -180).setFlipX(true);
+    // края дороги — яркие разряды молний вдоль всей высоты, мерцают и перескакивают
+    this.bolts = [];
+    for (const sx of [-1, 1]) for (let j = 0; j < 2; j++) {
+      const b = g.add.image(W / 2 + sx * (HALF + 14) + sx * j * 18, 0, 'cl_bolt', 0).setOrigin(0.5, 0).setScrollFactor(0).setDepth(-179).setBlendMode('ADD');
+      b.setDisplaySize(110, VIEW_H); if (sx > 0) b.setFlipX(true);
+      this.layers.push(b); this.bolts.push(b);
+    }
     add('cl_road', W / 2, HALF * 2, 1, -185);
   }
 
+  // столб над вратами: мерцание и перескок разрядов
+  animBeam(dt) {
+    if (!this.beam) return;
+    this.beamT -= dt;
+    if (this.beamT > 0) return;
+    this.beamT = rnd(0.04, 0.1);
+    this.beam.forEach((b, i) => {
+      if (i < 2) { b.setAlpha(i ? rnd(0.85, 1) : rnd(0.65, 0.95)); return; }
+      b.setFrame(rint(0, 5)).setFlipX(Math.random() < 0.5).setAlpha(rnd(0.7, 1));
+    });
+  }
+
   update(dt) {
+    if (!this.on && Math.abs(this.g.hero.x - (this.entrance?.x ?? -1e9)) < 1600) this.animBeam(dt);
     if (!this.on) return;
     const g = this.g, hero = g.hero;
     // фоны края могли догрузиться и показаться — на подъёме их не видно
@@ -101,7 +131,10 @@ export class Climb {
       for (const p of g.projectiles) { p.y += nd; if (p.sp) p.sp.y += nd; }
       for (const l of g.loot) { l.y += nd; l.sp?.setY(l.sp.y + nd); l.glow?.setY(l.glow.y + nd); }
     }
-    for (const o of this.layers) o.tilePositionY = -this.progress * o.f;
+    for (const o of this.layers) if (o.tilePositionY !== undefined && o.f !== undefined) o.tilePositionY = -this.progress * o.f;
+    // молнии: новый кадр и вспышка несколько раз в секунду
+    this.boltT = (this.boltT || 0) - dt;
+    if (this.boltT <= 0) { this.boltT = rnd(0.05, 0.12); for (const b of this.bolts) { b.setFrame(rint(0, 5)); b.setAlpha(rnd(0.55, 1)); b.setFlipY(Math.random() < 0.5); } }
     // враги не выходят за края дороги
     for (const e of g.enemies) if (e.hp > 0 && !e.rig.fly) e.x = Phaser.Math.Clamp(e.x, this.minX() + 20, this.maxX() - 20); // пешие — только по дороге
     // кто уехал вниз за край — исчезает
@@ -160,6 +193,27 @@ function textures(g) {
     }
     c.filter = 'none';
   });
+  // разряды молний: 6 кадров рваной вертикальной молнии с ярким ореолом
+  if (!g.textures.exists('cl_bolt')) {
+    const FW = 110, FH = 720, cv = document.createElement('canvas'); cv.width = FW * 6; cv.height = FH;
+    const c = cv.getContext('2d');
+    for (let f = 0; f < 6; f++) {
+      const ox = f * FW + FW / 2;
+      const path = []; let x = ox;
+      for (let y = 0; y <= FH; y += 18 + r() * 22) { x = ox + (r() - 0.5) * 46; path.push([x, y]); }
+      const stroke = (w, col, blur) => { c.save(); c.filter = blur ? `blur(${blur}px)` : 'none'; c.strokeStyle = col; c.lineWidth = w; c.lineJoin = 'round'; c.beginPath(); path.forEach(([px, py], i) => (i ? c.lineTo(px, py) : c.moveTo(px, py))); c.stroke(); c.restore(); };
+      stroke(26, 'rgba(90,170,255,0.55)', 14); stroke(10, 'rgba(160,230,255,0.9)', 4); stroke(3, '#ffffff', 0);
+      // ответвления
+      for (let k = 0; k < 7; k++) {
+        const [bx, by] = path[1 + Math.floor(r() * (path.length - 2))]; let px = bx, py = by;
+        c.save(); c.strokeStyle = 'rgba(200,245,255,0.9)'; c.lineWidth = 2; c.shadowColor = '#7ad8ff'; c.shadowBlur = 10; c.beginPath(); c.moveTo(px, py);
+        for (let s = 0; s < 4; s++) { px += (r() - 0.5) * 50; py += 10 + r() * 22; c.lineTo(Math.max(f * FW + 4, Math.min((f + 1) * FW - 4, px)), py); }
+        c.stroke(); c.restore();
+      }
+    }
+    const tex = g.textures.addCanvas('cl_bolt', cv);
+    for (let f = 0; f < 6; f++) tex.add(f, 0, f * FW, 0, FW, FH);
+  }
   // края дороги: стена кристаллов
   mk('cl_edge', 70, 512, (c, w, h) => {
     c.fillStyle = '#0e1e44'; c.fillRect(0, 0, w, h);

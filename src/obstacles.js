@@ -268,6 +268,12 @@ export class Obstacles {
     this.items.push(o);
   }
 
+  // спрятать/показать всё, что нарисовано препятствиями (на подъёме Столпа их видно быть не должно)
+  setShown(v) {
+    const vis = (o) => { if (o && typeof o.setVisible === 'function' && o.scene) o.setVisible(v); };
+    for (const list of [this.traps, this.bars, this.items]) for (const o of list) for (const val of Object.values(o)) { if (Array.isArray(val)) val.forEach(vis); else vis(val); }
+  }
+
   // после смены сложности или нового круга: состояние берём из сохранения
   resync() {
     for (const b of this.bars) {

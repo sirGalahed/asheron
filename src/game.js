@@ -1563,6 +1563,7 @@ export class GameScene extends Phaser.Scene {
 
   updateSpawns(dt) {
     const hero = this.hero, W = this.scale.width;
+    if (this.climb && !this.area && biomeOf(hero.x) === this.climb.bi()) return; // у Столпа враги — только на подъёме
     // босс края: на той дороге, где выход
     {
       const bi = biomeOf(hero.x), spot = BOSS_AT[bi], road = this.area ? this.area.id : 'm';
