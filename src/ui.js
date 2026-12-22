@@ -141,8 +141,8 @@ function open(name, html, cls = '') {
     const panel = m.firstChild;
     let hdr = panel.querySelector(':scope > header');
     if (!hdr) { hdr = document.createElement('header'); panel.prepend(hdr); }
-    hdr.querySelectorAll('button.x').forEach((b) => (b.className = 'xx'));
-    if (!hdr.querySelector('[data-close]')) hdr.insertAdjacentHTML('beforeend', '<button data-close class="xx" aria-label="Закрыть">✕</button>');
+    hdr.querySelectorAll('button.xx').forEach((b) => (b.className = 'x'));
+    if (!hdr.querySelector('[data-close]')) hdr.insertAdjacentHTML('beforeend', '<button data-close class="x" aria-label="Закрыть">✕</button>');
     panel.insertAdjacentHTML('beforeend', '<div class="done-row"><button data-close class="done">Готово</button></div>');
   }
   m.onpointerdown = (ev) => { m.downOut = ev.target === m; };
@@ -479,9 +479,9 @@ function openWaypoint() {
   const s = H.s, here = biomeIdx();
   const mates = G.scene?.groupTargets?.() || [];
   const m = open('wp', `
-    <header><h2>Путевой камень</h2><button data-close class="xx" aria-label="Закрыть">✕</button></header>
+    <header><h2>Путевой камень</h2><button data-close class="x" aria-label="Закрыть">✕</button></header>
     <p class="sub">Руны вспыхивают под ладонью. Камень помнит деревни, где вы уже были.</p>
-    <button class="wp group" id="wp-group" ${mates.length ? '' : 'disabled'}><b>В группу!</b><small>${mates.length ? `Перенестись к игроку: ${esc(mates[0].n)} (${esc(mates[0].where)})${mates.length > 1 ? ` и ещё ${mates.length - 1}` : ''}` : 'Сейчас в этой кампании никто не играет'}</small></button>
+    <button class="wp group" id="wp-group" ${mates.length ? '' : 'disabled'}><b>Найти группу...</b><small>${mates.length ? `Перенестись к игроку: ${esc(mates[0].n)} (${esc(mates[0].where)})${mates.length > 1 ? ` и ещё ${mates.length - 1}` : ''}` : 'Сейчас в этой кампании никто не играет'}</small></button>
     <div class="wps">${BIOMES.map((B, i) => `<button class="wp ${i === here ? 'cur' : ''}" data-wp="${i}" ${s.visited.includes(i) ? '' : 'disabled'}><b>${B.village}</b><small>${s.visited.includes(i) ? (i === here ? 'Вы здесь' : `Край: ${B.name}`) : 'Ещё не открыта'}</small></button>`).join('')}</div>`);
   m.querySelectorAll('[data-wp]').forEach((b) => (b.onclick = () => { forceClose(); if (+b.dataset.wp !== here) G.scene.travel(+b.dataset.wp); }));
   const gb = m.querySelector('#wp-group');
@@ -494,7 +494,7 @@ function openStatue() {
   // Кошмар открыт всем героям сразу; дальше — после прохождения предыдущей сложности
   const top = Math.max(s.maxDiff || 0, cur, 1);
   const m = open('wp', `
-    <header><h2>Статуя Судии</h2><button data-close class="xx" aria-label="Закрыть">✕</button></header>
+    <header><h2>Статуя Судии</h2><button data-close class="x" aria-label="Закрыть">✕</button></header>
     <p class="sub">Каменный судия держит весы. Положите ладонь на чашу — и мир станет таким, каким вы его выдержите.</p>
     <div class="diffs">${DIFFS.map((n, i) => {
       const open = i <= top, p = s.dprog?.[i];

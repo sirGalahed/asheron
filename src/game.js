@@ -483,6 +483,7 @@ export class GameScene extends Phaser.Scene {
     const P = (o) => {
       const img = this.add.image(o.x, o.iy, o.key).setOrigin(0.5, o.decal ? 0.5 : 1).setDepth(o.decal ? -20 : o.iy - 220).setScale(o.sc || 1);
       if (o.tint) img.setTint(o.tint);
+      if (o.flip) img.setFlipX(true);
       const label = this.add.text(o.x, o.decal ? o.iy - 62 : o.iy - (o.lh || 250), o.name, { fontFamily: 'Georgia, serif', fontSize: '19px', color: o.col || '#f3dca0', stroke: '#1b130d', strokeThickness: 5, align: 'center' }).setOrigin(0.5).setDepth(4000).setAlpha(0);
       const p = { kind: 'portal', ...o, img, label };
       this.portals.push(p); return p;
@@ -507,7 +508,7 @@ export class GameScene extends Phaser.Scene {
       if (A.end === 'exit') {
         const nv = BIOMES[A.bi + 1];
         const gk = this.textures.exists('p_gate_open') ? (H.s.bosses.includes(A.bi) ? 'p_gate_open' : 'p_gate_closed') : 'p_fork';
-        const gp = P({ x: end, iy: UP_Y + 6, ay: LANE_TOP + 20, key: gk, sc: gk === 'p_fork' ? 1 : 0.8, name: `${nv ? `Ворота к деревне ${nv.village}` : 'Ворота к краю дороги'}  ▲`, dir: 'up', to: { x: bossX(A.bi) + 330, y: LANE_TOP + 60, A: null }, lh: 440, col: '#ffe08a' });
+        const gp = P({ x: end, iy: UP_Y + 6, ay: LANE_TOP + 20, key: gk, sc: gk === 'p_fork' ? 1 : 1.0, flip: gk !== 'p_fork', name: `${nv ? `Ворота к деревне ${nv.village}` : 'Ворота к краю дороги'}  ▲`, dir: 'up', to: { x: bossX(A.bi) + 330, y: LANE_TOP + 60, A: null }, lh: 440, col: '#ffe08a' });
         if (gk !== 'p_fork') this.gates.push({ bi: A.bi, img: gp.img });
       } else if (A.end === 'dead') {
         const entry = LINKS.find((L) => L.b.road === A.id && L.a.road === 'm');
@@ -522,7 +523,8 @@ export class GameScene extends Phaser.Scene {
     BIOMES.forEach((B, bi) => {
       if (EXIT[bi] !== 'm' || bi >= BIOMES.length - 1 || !this.textures.exists('p_gate_open')) return;
       const open = H.s.bosses.includes(bi);
-      const img = this.add.image(bossX(bi) + 470, LANE_BOT - 6, open ? 'p_gate_open' : 'p_gate_closed').setOrigin(0.5, 1).setScale(1).setDepth(open ? LANE_TOP - 30 : LANE_BOT + 40);
+      // изометрические врата поперёк дороги (слева-сверху направо-вниз), чуть шире дороги
+      const img = this.add.image(bossX(bi) + 470, LANE_BOT + 34, open ? 'p_gate_open' : 'p_gate_closed').setOrigin(0.5, 1).setScale(1.3).setFlipX(true).setDepth(open ? LANE_TOP - 30 : LANE_BOT + 40);
       this.gates.push({ bi, img });
     });
     // завалы на основной дороге, если выход из края на другой дороге

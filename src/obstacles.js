@@ -1,6 +1,6 @@
 // Ловушки и препятствия на дорогах: ловушки, расщелина с колонной, нажимная плита и стена,
 // расщелина с верёвкой, книги на пьедесталах, павшие герои. Спрайты одни на все края.
-import { LANE_TOP, LANE_BOT, SEG, VILLAGE_W, BIOMES, SECRETS, CAMP, villageX, bossX, depthScale } from './world.js';
+import { LANE_TOP, LANE_BOT, SEG, VILLAGE_W, BIOMES, SECRETS, CAMP, AREAS, villageX, bossX, depthScale } from './world.js';
 import { H, bus, stats, cls } from './state.js';
 import { makeItem, rollRarity } from './items.js';
 import { BOOKS1, BOOKS2 } from './books.js';
@@ -11,8 +11,11 @@ const ART = () => window.ASH_ART || {};
 const rng = (seed) => () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
 const T_STYLE = { fontFamily: 'Georgia, serif', fontSize: '19px', color: '#f3dca0', stroke: '#1b130d', strokeThickness: 5, align: 'center' };
 
+const TRAPS = ['spikes', 'boulder', 'blade', 'poison'];
+const TRAP_SIDE = Math.round((LANE_BOT - LANE_TOP) / 3);
+
 export class Obstacles {
-  constructor(scene) { this.g = scene; this.traps = []; this.bars = []; this.items = []; }
+  constructor(scene) { this.g = scene; this.traps = []; this.bars = []; this.items = []; this.rocks = []; }
 
   flag(id) { return ((H.s.areas ||= {})[`ob_${id}`] || 0); }
   setFlag(id, v) { (H.s.areas ||= {})[`ob_${id}`] = v; }
@@ -43,9 +46,15 @@ export class Obstacles {
       if (mx) this.makeBarrier(`${CAMP}_${bi}_${major}`, major, mx);
       // в 3-м и 5-м крае — второе препятствие
       if (bi >= 2) { const k2 = kinds[(bi + CAMP + 1) % 3], x2 = place(700, 5000, 11800); if (x2) this.makeBarrier(`${CAMP}_${bi}_${k2}2`, k2, x2); }
-      for (let i = 0; i < 3; i++) { const x = place(420); if (x) this.makeTrap(x, Math.round(LANE_TOP + 25 + r() * (LANE_BOT - LANE_TOP - 45))); }
+      { const x = place(420); if (x) this.makeTrap(x, Math.round(LANE_TOP + 35 + r() * (LANE_BOT - LANE_TOP - 70)), TRAPS[Math.floor(r() * TRAPS.length)]); }
       const bx = place(450); if (bx) this.makeBook(`${CAMP}_${bi}`, bx, (CAMP === 2 ? BOOKS2 : BOOKS1)[bi]);
       for (let i = 0; i < 2; i++) { const x = place(420); if (x) this.makeFallen(`${CAMP}_${bi}_${i}`, x, Math.round(LANE_TOP + 40 + r() * (LANE_BOT - LANE_TOP - 60)), Math.floor(r() * 3)); }
+    });
+    // по одной ловушке на каждой боковой дороге и в пещерах
+    AREAS.forEach((A, i) => {
+      const r = rng(5000 + i * 31 + CAMP * 7);
+      const x = Math.round(A.x0 + 700 + r() * Math.max(200, A.len - 1600));
+      this.makeTrap(x, Math.round(LANE_TOP + 35 + r() * (LANE_BOT - LANE_TOP - 70)), TRAPS[Math.floor(r() * TRAPS.length)]);
     });
   }
 
@@ -56,33 +65,77 @@ export class Obstacles {
   }
   label(x, y, text) { return this.g.add.text(x, y, text, T_STYLE).setOrigin(0.5).setDepth(4000).setAlpha(0); }
 
-  // ---- ловушка: пунктирная зона, срабатывает под ногами ----
-  makeTrap(x, y) {
+  // ---- ловушки: квадратная пунктирная зона в треть дороги; шипы, валун, маятник, ядовитое облако ----
+  makeTrap(x, y, kind = 'spikes') {
     const zone = this.g.add.graphics().setDepth(-14);
-    const t = { x, y, rx: 74, ry: 26, zone, armed: true, spr: null, t: 0 };
+    const t = { x, y, a: TRAP_SIDE / 2, zone, kind, armed: true, spr: null, t: 0 };
+    if (kind === 'blade') {
+      // маятник висит наверху, поднят влево
+      t.len = 470; t.pivot = { x, y: y - t.len - 20 };
+      t.spr = this.g.add.image(t.pivot.x, t.pivot.y, 'ob_blade').setOrigin(0.5, 0.03).setDepth(y + 2).setAngle(72);
+      if (ART().ob_blade) t.spr.setScale((t.len + 60) / t.spr.height);
+    }
     this.drawZone(t);
     this.traps.push(t);
   }
   drawZone(t) {
     const z = t.zone; z.clear();
-    z.lineStyle(3, 0xd84a2a, 0.75);
-    const n = 28;
-    for (let i = 0; i < n; i += 2) {
-      const a0 = (i / n) * Math.PI * 2, a1 = ((i + 1) / n) * Math.PI * 2;
-      z.lineBetween(t.x + Math.cos(a0) * t.rx, t.y + Math.sin(a0) * t.ry, t.x + Math.cos(a1) * t.rx, t.y + Math.sin(a1) * t.ry);
-    }
+    z.lineStyle(3, t.kind === 'poison' ? 0x8ad040 : 0xd84a2a, 0.8);
+    const a = t.a, x0 = t.x - a, y0 = t.y - a, L = a * 2, d = 9;
+    const dash = (xa, ya, xb, yb) => { const n = Math.hypot(xb - xa, yb - ya), k = Math.floor(n / d); for (let i = 0; i < k; i += 2) { const f0 = i / k, f1 = Math.min(1, (i + 1) / k); z.lineBetween(xa + (xb - xa) * f0, ya + (yb - ya) * f0, xa + (xb - xa) * f1, ya + (yb - ya) * f1); } };
+    dash(x0, y0, x0 + L, y0); dash(x0 + L, y0, x0 + L, y0 + L); dash(x0 + L, y0 + L, x0, y0 + L); dash(x0, y0 + L, x0, y0);
+  }
+  hurt(frac, text, col = '#ff6040') {
+    const g = this.g, s = H.s, st = stats(), dmg = Math.round(st.maxHp * frac);
+    s.hp = Math.max(1, s.hp - dmg);
+    g.floatText(g.hero.x, g.hy - 200, `${text} −${dmg}`, col, 26);
   }
   springTrap(t) {
-    const g = this.g, s = H.s, st = stats();
-    t.armed = false; t.t = 14; t.zone.clear();
-    t.spr = this.sprite(t.x, t.y + 22, 'ob_spikes', 130, t.y + 2);
-    t.spr.setScale(t.spr.scaleX * 0.2, t.spr.scaleY * 0.2);
-    g.tweens.add({ targets: t.spr, scaleX: t.spr.scaleX * 5, scaleY: t.spr.scaleY * 5, duration: 120, ease: 'Back.easeOut' });
-    const dmg = Math.round(st.maxHp * 0.5);
-    s.hp = Math.max(1, s.hp - dmg);
-    g.floatText(g.hero.x, g.hy - 200, `Ловушка! −${dmg}`, '#ff6040', 26);
-    g.invuln = 0; g.knockDown(-g.hero.facing || -1);
-    g.cameras.main.shake(160, 0.008);
+    const g = this.g;
+    t.armed = false; t.zone.clear();
+    if (t.kind === 'spikes') {
+      t.t = 14;
+      t.spr = this.sprite(t.x, t.y + t.a + 6, 'ob_spikes', 96, t.y + 2);
+      const sx = t.spr.scaleX, sy = t.spr.scaleY; t.spr.setScale(sx * 0.2, sy * 0.2);
+      g.tweens.add({ targets: t.spr, scaleX: sx, scaleY: sy, duration: 120, ease: 'Back.easeOut' });
+      this.hurt(0.5, 'Шипы!'); g.invuln = 0; g.knockDown(-g.hero.facing || -1); g.cameras.main.shake(160, 0.008);
+    }
+    if (t.kind === 'boulder') {
+      t.t = 12;
+      // валун падает из-за верхнего края экрана и катится влево за край
+      const cam = g.cameras.main, R = 95;
+      const b = g.add.image(t.x + 160, cam.scrollY - 220, 'ob_boulder').setOrigin(0.5, 0.5).setDepth(t.y + 3);
+      if (ART().ob_boulder) b.setScale((R * 2) / b.height);
+      const o = { spr: b, t, hit: false, R };
+      this.rocks.push(o);
+      g.tweens.add({ targets: b, y: t.y - R + 10, duration: 520, ease: 'Quad.in', onComplete: () => {
+        g.cameras.main.shake(220, 0.012);
+        g.tweens.add({ targets: b, y: t.y - R - 30, duration: 140, yoyo: true, ease: 'Quad.out' });
+        const dist = b.x - (cam.scrollX - 300);
+        g.tweens.add({ targets: b, x: cam.scrollX - 300, angle: -360 * dist / (Math.PI * R * 2), duration: dist / 0.9, ease: 'Linear', onComplete: () => { b.destroy(); this.rocks = this.rocks.filter((q) => q !== o); } });
+      } });
+    }
+    if (t.kind === 'blade') {
+      t.t = 7;
+      // маятник с шипами: удар по дуге, как клюшкой, отбрасывает вправо
+      t.swing = true;
+      g.tweens.add({ targets: t.spr, angle: -70, duration: 620, ease: 'Sine.in', onComplete: () => {
+        g.tweens.add({ targets: t.spr, angle: 72, duration: 1600, delay: 300, ease: 'Sine.inOut', onComplete: () => { t.swing = false; } });
+      } });
+      t.hitDone = false;
+    }
+    if (t.kind === 'poison') {
+      t.t = 10;
+      const puffs = [];
+      for (let i = 0; i < 7; i++) {
+        const p = g.add.image(t.x + (Math.random() - 0.5) * 110, t.y - 40 - Math.random() * 90, ART().ob_cloud ? 'ob_cloud' : 'fx_glow').setDepth(t.y + 4).setAlpha(0);
+        if (ART().ob_cloud) p.setScale((120 + Math.random() * 80) / p.height); else p.setTint(0x7ad040).setScale(2 + Math.random() * 1.5).setBlendMode('ADD');
+        puffs.push(p);
+        g.tweens.add({ targets: p, alpha: ART().ob_cloud ? 0.85 : 0.55, y: p.y - 30, duration: 500, delay: i * 60, yoyo: true, hold: 2200, onComplete: () => p.destroy() });
+      }
+      g.poison = { t: 5, dps: stats().maxHp * 0.06 };
+      g.floatText(g.hero.x, g.hy - 200, 'Отравление!', '#8ad040', 26);
+    }
   }
 
   // ---- барьеры поперёк дороги ----
@@ -90,16 +143,15 @@ export class Obstacles {
     const g = this.g, w = kind === 'plate' ? 150 : 230;
     const b = { id, kind, x, x0: x - w / 2, x1: x + w / 2, py: MID, open: !!this.flag(id) };
     if (kind !== 'plate') {
-      b.chasm = this.sprite(x, LANE_BOT + 34, 'ob_chasm', LANE_BOT - LANE_TOP + 70, -15);
+      b.chasm = this.sprite(x, LANE_BOT + 34, 'ob_chasm', LANE_BOT - LANE_TOP + 70, -15).setFlipX(true);
       if (!ART().ob_chasm) b.chasm.setDisplaySize(w + 30, LANE_BOT - LANE_TOP + 90);
     }
     if (kind === 'column') {
-      b.colUp = this.sprite(b.x0 - 170, LANE_TOP - 6, 'ob_col', 330, LANE_TOP - 8);
-      b.colDown = this.sprite(x, b.py + 34, 'ob_col_down', 120, b.py - 2);
-      if (ART().ob_col_down) b.colDown.setDisplaySize(w + 120, (w + 120) * b.colDown.height / b.colDown.width);
-      b.colUp.setVisible(!b.open); b.colDown.setVisible(b.open);
-      b.npc = { kind: 'obstacle', ob: b, x: b.x0 - 170, ay: LANE_TOP + 25, name: 'Уронить колонну', label: this.label(b.x0 - 170, LANE_TOP - 360, 'Уронить колонну'), off: b.open };
-      this.items.push(b.npc);
+      // колонна стоит вплотную к расщелине слева, вытянута вверх; падает вправо поперёк пропасти
+      b.colX = b.x0 - 34; b.colW = 92; b.colH = 520;
+      b.col = g.add.image(b.colX, b.py, 'ob_col').setOrigin(0.5, 1).setDepth(b.py - 1);
+      b.col.setDisplaySize(b.colW, b.colH);
+      if (b.open) this.layColumn(b);
     }
     if (kind === 'rope') {
       b.open = true;
@@ -115,20 +167,24 @@ export class Obstacles {
       const px = b.x0 - 380;
       b.plate = this.sprite(px, b.py + 26, 'ob_plate', 64, -14);
       b.plateAt = { x: px, y: b.py };
-      b.wall = this.sprite(x, LANE_BOT + 40, b.open ? 'ob_wall_open' : 'ob_wall', 380, b.open ? b.py - 3 : LANE_BOT + 30);
+      b.wall = this.sprite(x, LANE_BOT + 40, b.open ? 'ob_wall_open' : 'ob_wall', 380, b.open ? b.py - 3 : LANE_BOT + 30).setFlipX(true);
     }
     this.bars.push(b);
   }
+  layColumn(b) { b.col.setAngle(90).setY(b.py + b.colW * 0.55); }
   openBarrier(b, silent) {
     const g = this.g;
     b.open = true; this.setFlag(b.id, 1);
     if (b.kind === 'column') {
-      b.npc.off = true; b.npc.label.setAlpha(0);
-      if (silent) { b.colUp.setVisible(false); b.colDown.setVisible(true); return; }
-      g.tweens.add({ targets: b.colUp, angle: 80, alpha: 0, duration: 520, ease: 'Quad.in', onComplete: () => b.colUp.setVisible(false) });
-      b.colDown.setVisible(true).setAlpha(0);
-      g.tweens.add({ targets: b.colDown, alpha: 1, delay: 380, duration: 200, onComplete: () => g.cameras.main.shake(200, 0.01) });
-      g.floatText(b.x, b.py - 200, 'Колонна рухнула через пропасть', '#ffd88a', 22);
+      if (silent) return this.layColumn(b);
+      // поворот на 90° вправо вокруг основания, оседает на свою ширину и подпрыгивает от удара
+      g.tweens.add({ targets: b.col, angle: 90, duration: 760, ease: 'Quad.in', onComplete: () => {
+        g.cameras.main.shake(260, 0.012);
+        g.tweens.add({ targets: b.col, y: b.py + b.colW * 0.55, duration: 160, ease: 'Quad.in', onComplete: () => {
+          g.tweens.add({ targets: b.col, y: b.py + b.colW * 0.55 - 22, duration: 130, yoyo: true, ease: 'Quad.out', onComplete: () => b.col.setY(b.py + b.colW * 0.55) });
+        } });
+      } });
+      g.floatText(b.x, b.py - 220, 'Колонна рухнула через пропасть', '#ffd88a', 22);
     }
     if (b.kind === 'plate') {
       b.wall.setTexture('ob_wall_open').setDepth(b.py - 3);
@@ -158,7 +214,7 @@ export class Obstacles {
     for (const b of this.bars) {
       if (b.kind === 'rope') continue;
       b.open = !!this.flag(b.id);
-      if (b.kind === 'column') { b.colUp.setVisible(!b.open).setAngle(0).setAlpha(1); b.colDown.setVisible(b.open).setAlpha(1); b.npc.off = b.open; }
+      if (b.kind === 'column') { if (b.open) this.layColumn(b); else b.col.setAngle(0).setY(b.py); }
       if (b.kind === 'plate') { b.wall.setTexture(b.open ? 'ob_wall_open' : 'ob_wall').setDepth(b.open ? b.py - 3 : LANE_BOT + 30); if (ART().ob_wall) b.wall.setScale(380 / b.wall.height); }
     }
     for (const n of this.items) if (n.kind === 'fallen') { n.off = !!this.flag(`fh${n.id}`); if (n.off) n.im.setTint(0x8a8078); else n.im.clearTint(); }
@@ -206,26 +262,42 @@ export class Obstacles {
   }
   hint(b) {
     if (this.hintT > 0) return; this.hintT = 3;
-    const t = b.kind === 'column' ? 'Пропасть. Колонну слева можно уронить через неё.' : 'Стена перекрывает путь. Где-то рядом должна быть нажимная плита.';
+    const t = b.kind === 'column' ? 'Пропасть. Подойдите к колонне у края.' : 'Стена перекрывает путь. Где-то рядом должна быть нажимная плита.';
     bus.emit('toast', t);
   }
 
   update(dt) {
     const g = this.g, hx = g.hero.x, hy = g.hy;
     this.hintT = Math.max(0, (this.hintT || 0) - dt);
-    if (g.area) return;
     for (const t of this.traps) {
+      if (Math.abs(hx - t.x) > 900) continue;
+      if (t.kind === 'blade' && t.swing && !t.hitDone && Math.abs(t.spr.angle) < 14 && Math.abs(hx - t.x) < 70 && Math.abs(hy - t.y) < 60) {
+        t.hitDone = true; this.hurt(0.3, 'Маятник!');
+        g.hero.x += 130; g.cameras.main.shake(140, 0.008);
+      }
       if (!t.armed) {
         t.t -= dt;
-        if (t.t <= 0) { t.armed = true; t.spr?.destroy(); t.spr = null; this.drawZone(t); }
+        if (t.t <= 0 && !t.swing) { t.armed = true; if (t.kind === 'spikes') { t.spr?.destroy(); t.spr = null; } this.drawZone(t); }
         continue;
       }
-      if (Math.abs(hx - t.x) > t.rx) continue;
-      const k = ((hx - t.x) / t.rx) ** 2 + ((hy - t.y) / t.ry) ** 2;
-      if (k < 1 && g.jumpY === 0 && !(g.heroDown > 0) && !g.dashing) this.springTrap(t);
+      if (Math.abs(hx - t.x) < t.a && Math.abs(hy - t.y) < t.a && g.jumpY === 0 && !(g.heroDown > 0) && !g.dashing) this.springTrap(t);
     }
+    for (const o of this.rocks) {
+      if (o.hit) continue;
+      if (Math.abs(o.spr.x - hx) < o.R * 0.8 && Math.abs(o.t.y - hy) < 70 && o.spr.y > o.t.y - o.R * 1.6 && g.jumpY > -60) {
+        o.hit = true; this.hurt(0.5, 'Валун!'); g.invuln = 0; g.knockDown(-1); g.cameras.main.shake(200, 0.012);
+      }
+    }
+    if (g.poison) {
+      g.poison.t -= dt; H.s.hp = Math.max(1, H.s.hp - g.poison.dps * dt);
+      g.hero.root?.list?.forEach?.((c) => c.setTint?.(0x9adf70));
+      if (g.poison.t <= 0) { g.poison = null; g.hero.root?.list?.forEach?.((c) => c.clearTint?.()); }
+    }
+    if (g.area) return;
     for (const b of this.bars) {
       if (b.kind === 'plate' && !b.open && Math.abs(hx - b.plateAt.x) < 60 && Math.abs(hy - b.plateAt.y) < 34) this.openBarrier(b);
+      // колонна падает сама, когда герой подходит к расщелине
+      if (b.kind === 'column' && !b.open && hx > b.colX - 230 && hx < b.colX + 20) this.openBarrier(b);
     }
   }
 }
