@@ -170,6 +170,7 @@ export class Rig {
     this.uarmF.rotation = af; this.uarmB.rotation = ab;
     this.farmF.rotation = ff; this.farmB.rotation = fb;
     this.hip.y = -100 - bob * 0.6 - (this.fly ? (this.flyH || 60) - Math.sin(this.t * 3) * 10 : 0);
+    if (!this.frozen) this.body.rotation = this.lean || 0; // наклон против ветра
     this.torso.rotation = lean;
     this.head.rotation = -lean * 0.5;
   }
@@ -299,7 +300,7 @@ export class Puppet {
     const fy = this.fly ? -(this.flyH || 60) + Math.sin(this.t * (this.flyH > 60 ? 2 : 3)) * (this.flyH > 60 ? 16 : 10) : 0;
     this.body.y = -bob + fy + (this.jumpY || 0);
     this.body.x = lunge * this.facing;
-    this.body.rotation = rot * this.facing;
+    this.body.rotation = rot * this.facing + (this.lean || 0);
     this.img.scaleY = this.k * sy;
     this.img.scaleX = this.k * sx * (this.facesLeft ? -this.facing : this.facing);
     if (this.fly) this.shadow.setAlpha(0.6);

@@ -7,6 +7,7 @@ import { Obstacles } from './obstacles.js';
 import { Arena } from './arena.js';
 import { Sea, pierTextures } from './sea.js';
 import { Tide } from './tide.js';
+import { Sky } from './sky.js';
 import { RARITY, makeItem, UNIQUES, rollRarity, EPOCH_BY_ID, SLOTS, setLootBiome, setLootDiff } from './items.js';
 import { buildTextures } from './tex.js';
 import { Rig, Puppet } from './rig.js';
@@ -152,8 +153,9 @@ export class GameScene extends Phaser.Scene {
     this.ambush = 10; this.saveT = 0; this.hudT = 0;
     this.refreshCaches();
     this.obs.build();
-    if (BIOMES.some((B) => B.underwater)) { this.sea = new Sea(this); this.sea.build(); }
+    if (BIOMES.some((B) => B.underwater || B.tides)) { this.sea = new Sea(this); this.sea.build(); }
     if (BIOMES.some((B) => B.tides)) this.tide = new Tide(this);
+    if (BIOMES.some((B) => B.wind || B.gaps)) { this.sky = new Sky(this); this.sky.build(); }
 
     const cam = this.cameras.main;
     this.setBounds(null);
@@ -888,6 +890,7 @@ export class GameScene extends Phaser.Scene {
       let nx = hero.x + (dx / len) * v * dt;
       let ny = clampY(this.hy + (dy / len) * v * 0.65 * dt);
       [nx, ny] = this.obs.constrain(hero.x, nx, ny);
+      if (this.sky && !this.arena?.on) [nx, ny] = this.sky.constrain(hero.x, this.hy, nx, ny);
       const lim = this.limitX();
       if (nx > lim) {
         nx = lim;
@@ -973,6 +976,7 @@ export class GameScene extends Phaser.Scene {
     this.obs?.update(dt);
     this.sea?.update(dt);
     this.tide?.update(dt);
+    this.sky?.update(dt);
     this.weather?.update(dt, BIOMES[this.area ? this.area.bi : biomeOf(hero.x)]?.id, this.area?.kind === 'cave');
     this.saveT += dt; if (this.saveT > 8) { this.saveT = 0; save(); }
     this.hudT += dt; if (this.hudT > 0.08) { this.hudT = 0; bus.emit('hud', this.hudData()); }
@@ -1426,6 +1430,7 @@ export class GameScene extends Phaser.Scene {
       const vi = biomeOf(e.x);
       const vEnd = villageX(vi) + VILLAGE_W + 80;
       if (nx < vEnd && e.x >= vEnd - 1) nx = vEnd; // деревня безопасна
+      if (this.sky) nx = this.sky.blockEnemy(e, nx);
       e.x = nx; e.y = clampY(e.y + my * dt);
       place();
       e.rig.update(dt, Math.hypot(mx, my));

@@ -1,7 +1,7 @@
 // Подводный край: голубой фильтр, столбы пузырьков, свет от ряби на дне, водоросли с воздухом и запас воздуха.
 // Деревня (пристань) — над водой: под воду уходим, как только кончается деревня.
 import Phaser from 'phaser';
-import { LANE_TOP, LANE_BOT, VIEW_H, BIOMES, SEG, VILLAGE_W, villageX, biomeOf, inVillage } from './world.js';
+import { LANE_TOP, LANE_BOT, VIEW_H, BIOMES, SEG, VILLAGE_W, AREAS, villageX, biomeOf, inVillage } from './world.js';
 import { H, bus, stats, rnd } from './state.js';
 import { mk } from './tex.js';
 
@@ -34,9 +34,12 @@ export class Sea {
     const g = this.g;
     this.weeds.forEach((w) => { w.im.destroy(); w.glow.destroy(); });
     this.weeds = [];
-    BIOMES.forEach((B, bi) => {
-      if (!B.underwater) return;
-      for (let x = villageX(bi) + VILLAGE_W + 600; x < (bi + 1) * SEG - 600; x += WEED_STEP + rnd(-200, 200)) {
+    const spans = [];
+    BIOMES.forEach((B, bi) => { if (B.underwater) spans.push([villageX(bi) + VILLAGE_W + 600, (bi + 1) * SEG - 600]); });
+    // затопленные подвалы края приливов и гроты подводного края — тоже под водой
+    AREAS.forEach((A) => { const B = BIOMES[A.bi]; if (A.kind === 'cave' && (B?.underwater || B?.tides)) spans.push([A.x0 + 500, A.x0 + A.len - 400]); });
+    spans.forEach(([a, b]) => {
+      for (let x = a; x < b; x += WEED_STEP + rnd(-200, 200)) {
         const y = LANE_TOP + 8;
         const im = g.add.image(x, y + 6, 'sea_weed').setOrigin(0.5, 1).setDepth(y);
         const glow = g.add.image(x, y - 70, 'fx_glow').setTint(0x9af0ff).setBlendMode(Phaser.BlendModes.ADD).setAlpha(0.35).setScale(1.2).setDepth(y + 1);
@@ -46,8 +49,10 @@ export class Sea {
   }
 
   active() {
-    const g = this.g, x = g.hero?.x ?? 0, bi = g.area ? g.area.bi : biomeOf(x);
-    return !!BIOMES[bi]?.underwater && !g.arena?.on && (g.area || !inVillage(x));
+    const g = this.g, x = g.hero?.x ?? 0, bi = g.area ? g.area.bi : biomeOf(x), B = BIOMES[bi];
+    if (g.arena?.on) return false;
+    if (g.area?.kind === 'cave' && B?.tides) return true; // подвал залит целиком: вода не уходит
+    return !!B?.underwater && (g.area || !inVillage(x));
   }
 
   update(dt) {
