@@ -1423,7 +1423,7 @@ export class GameScene extends Phaser.Scene {
         place(); e.rig.update(dt, sp * 1.3); this.drawBar(e);
         continue;
       }
-      const wantY = clampY(tgt.y + (e.def.ranged ? e.laneOff * 1.5 : e.laneOff * 0.5));
+      const wantY = clampY(CLIMB.on && e.def.ranged ? tgt.y - 300 + e.laneOff : tgt.y + (e.def.ranged ? e.laneOff * 1.5 : e.laneOff * 0.5)); // на подъёме стрелки держатся выше героя
       if (e.attacking > 0) {
         e.attacking -= dt;
         if (e.attacking <= 0) {
@@ -1444,13 +1444,14 @@ export class GameScene extends Phaser.Scene {
         // висят вне досягаемости: держат 420–560 по горизонтали, при сближении быстро отплывают
         if (ad > 560) mx = sp * dir;
         else if (ad < 420) mx = -Math.max(sp, 320) * dir;
-        if (Math.abs(wantY - e.y) > 6) my = Math.sign(wantY - e.y) * sp * 0.6;
+        if (Math.abs(wantY - e.y) > 6) my = Math.sign(wantY - e.y) * sp * (CLIMB.on ? 1 : 0.6);
       } else {
         if (ad > want) mx = sp * dir;
         else if (e.def.ranged && ad < 200) mx = -sp * dir;
-        if (Math.abs(wantY - e.y) > 6) my = Math.sign(wantY - e.y) * sp * 0.6;
+        if (Math.abs(wantY - e.y) > 6) my = Math.sign(wantY - e.y) * sp * (CLIMB.on ? 1 : 0.6);
       }
-      if (ad <= e.def.range && Math.abs(tgt.y - e.y) < (e.def.ranged ? 200 : 70) && e.cd <= 0 && e.attacking <= 0) {
+      const inReach = CLIMB.on ? Math.hypot(ad, tgt.y - e.y) <= e.def.range && (e.def.ranged || Math.abs(tgt.y - e.y) < 70) : ad <= e.def.range && Math.abs(tgt.y - e.y) < (e.def.ranged ? 200 : 70);
+      if (inReach && e.cd <= 0 && e.attacking <= 0) {
         e.cd = e.def.atkCd * rnd(0.85, 1.2); e.attacking = e.def.boss ? 0.55 : 0.35;
         e.rig.play(e.def.ranged ? 'cast' : e.def.boss ? 'slash' : pick(['slash', 'stab']), e.def.boss ? 0.8 : 0.55);
       }

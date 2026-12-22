@@ -74,13 +74,13 @@ export class Climb {
     const g = this.g, W = g.cameras.main.width;
     textures(g);
     const add = (key, x, w, f, d) => { const o = g.add.tileSprite(x, 0, w, VIEW_H, key).setOrigin(0.5, 0).setScrollFactor(0).setDepth(d); o.f = f; this.layers.push(o); return o; };
-    // бока — поверх мира: за краями дороги ничего лишнего не видно
+    // бока — позади мира: над ними видны летающие враги (место подъёма выбрано вдали от построек и ловушек)
     const side = (W / 2 - HALF);
-    add('cl_far', side / 2, side, 0.12, 4300); add('cl_far', W - side / 2, side, 0.12, 4300);
-    add('cl_stream', W / 2 - HALF - 170, 300, 0.5, 4301);
-    add('cl_stream', W / 2 + HALF + 170, 300, 0.5, 4301).setFlipX(true);
-    add('cl_edge', W / 2 - HALF - 30, 70, 1, 4302);
-    add('cl_edge', W / 2 + HALF + 30, 70, 1, 4302).setFlipX(true);
+    add('cl_far', side / 2, side, 0.12, -200); add('cl_far', W - side / 2, side, 0.12, -200);
+    add('cl_stream', W / 2 - HALF - 170, 300, 0.5, -190);
+    add('cl_stream', W / 2 + HALF + 170, 300, 0.5, -190).setFlipX(true);
+    add('cl_edge', W / 2 - HALF - 30, 70, 1, -180);
+    add('cl_edge', W / 2 + HALF + 30, 70, 1, -180).setFlipX(true);
     add('cl_road', W / 2, HALF * 2, 1, -185);
   }
 
@@ -103,7 +103,7 @@ export class Climb {
     }
     for (const o of this.layers) o.tilePositionY = -this.progress * o.f;
     // враги не выходят за края дороги
-    for (const e of g.enemies) if (e.hp > 0) e.x = Phaser.Math.Clamp(e.x, this.minX() + 20, this.maxX() - 20);
+    for (const e of g.enemies) if (e.hp > 0 && !e.rig.fly) e.x = Phaser.Math.Clamp(e.x, this.minX() + 20, this.maxX() - 20); // пешие — только по дороге
     // кто уехал вниз за край — исчезает
     for (const e of g.enemies) if (e.hp > 0 && !e.def.boss && e.y > VIEW_H + 120) { e.hp = 0; e.rig.destroy(); e.bar.destroy(); }
     g.enemies = g.enemies.filter((e) => e.hp > 0 || e.rig.dead);
@@ -113,12 +113,17 @@ export class Climb {
     this.spawnT -= dt;
     if (this.spawnT <= 0 && this.progress < HEIGHT - 200) {
       this.spawnT = rnd(2.2, 3.6);
-      if (alive < 12) for (let i = 0; i < rint(2, 4); i++) g.spawnEnemy(pick(B.monsters), this.cx + rnd(-HALF + 40, HALF - 40), rnd(160, 360), { drop: true });
+      // появляются вверху экрана: пешие — посередине дороги, летающие — где угодно сверху
+      if (alive < 12) for (let i = 0; i < rint(2, 4); i++) {
+        const type = pick(B.monsters), def = MONSTERS[type], fly = def.fly || def.swim || def.high;
+        const W = g.cameras.main.width;
+        g.spawnEnemy(type, fly ? this.cx + rnd(-W * 0.45, W * 0.45) : this.cx + rnd(-60, 60), -60 - i * 70);
+      }
     }
     // вершина: босс
     if (this.progress >= HEIGHT - 200 && !this.bossOut && !H.s.bosses.includes(this.bi())) {
       this.bossOut = true;
-      g.spawnEnemy(B.boss, this.cx, 260, { drop: true });
+      g.spawnEnemy(B.boss, this.cx, -80);
       bus.emit('toast', `${MONSTERS[B.boss].name} ждёт на вершине!`);
     }
     this.drawHud();
