@@ -17,7 +17,7 @@ export class Sky {
 
   build() {
     const g = this.g;
-    this.gaps.forEach((p) => p.gfx.destroy()); this.gaps = [];
+    this.gaps.forEach((p) => { p.gfx.destroy(); p.imgs?.forEach((i) => i.destroy()); }); this.gaps = [];
     const busy = [];
     if (g.obs) { g.obs.bars.forEach((b) => busy.push(b.x)); g.obs.traps.forEach((t) => busy.push(t.x)); g.obs.items.forEach((n) => busy.push(n.x)); }
     (g.portals || []).forEach((p) => busy.push(p.x));
@@ -42,24 +42,28 @@ export class Sky {
     const sky = Phaser.Display.Color.HexStringToColor(B.sky[2]).color, deep = Phaser.Display.Color.HexStringToColor(B.sky[1]).color;
     // провал: небо далеко внизу
     gr.fillGradientStyle(sky, sky, deep, deep, 1).fillRect(p.x0, top, p.x1 - p.x0, bot - top);
-    // облачные края провала
+    // облачные края провала — растровые облака
+    p.imgs = [];
+    // белое облако из растрового облака (то же облако, без цвета, светлее)
+    if (!this.g.textures.exists('cloud_w') && this.g.textures.exists('ob_cloud')) {
+      const src = this.g.textures.get('ob_cloud').getSourceImage(), cv = document.createElement('canvas');
+      cv.width = src.width; cv.height = src.height; const c = cv.getContext('2d');
+      c.filter = 'grayscale(1) brightness(1.9) contrast(0.8)'; c.drawImage(src, 0, 0);
+      this.g.textures.addCanvas('cloud_w', cv);
+    }
+    const cloud = this.g.textures.exists('cloud_w') ? 'cloud_w' : 'fx_glow';
     for (const side of [-1, 1]) {
       const ex = side < 0 ? p.x0 : p.x1;
-      for (let y = top; y < bot; y += 26) {
-        gr.fillStyle(0xffffff, 0.95).fillCircle(ex - side * 6, y + Math.sin(y * 0.13) * 6, 24 + (y % 3) * 6);
-        gr.fillStyle(0xe8d8e0, 0.9).fillCircle(ex - side * 22, y + 12, 18);
+      for (let y = top + 10; y < bot; y += 46) {
+        const im = this.g.add.image(ex - side * 8, y, cloud).setDepth(LANE_TOP - 11).setAlpha(0.95);
+        im.setScale(90 / im.height * (0.9 + ((y / 46) % 3) * 0.15)); if (side > 0) im.setFlipX(true);
+        p.imgs.push(im);
       }
     }
-    // далёкие облака внизу провала
-    gr.fillStyle(0xffffff, 0.35);
-    for (let i = 0; i < 6; i++) gr.fillEllipse(p.x0 + 40 + i * 45, LANE_BOT + 20 + (i % 3) * 20, 70, 22);
-    // мост: доски поперёк и канаты
-    const y0 = p.by - BRIDGE_H / 2, y1 = p.by + BRIDGE_H / 2, L = p.x0 - 30, R = p.x1 + 30;
-    gr.fillStyle(0x3a2616, 1).fillRect(L, y0 + 8, R - L, BRIDGE_H - 16);
-    for (let x = L; x < R; x += 22) { gr.fillStyle((x / 22) % 2 ? 0x8a6038 : 0x7a5230, 1).fillRect(x + 1, y0 + 10, 19, BRIDGE_H - 20); gr.fillStyle(0x2a1a0e, 1).fillRect(x + 1, y0 + 10, 19, 3); }
-    gr.lineStyle(4, 0xb08a5a, 1);
-    for (const yy of [y0 + 6, y1 - 6]) { gr.beginPath(); gr.moveTo(L, yy); for (let x = L; x <= R; x += 20) gr.lineTo(x, yy + Math.sin(((x - L) / (R - L)) * Math.PI) * 10); gr.strokePath(); }
-    for (const x of [L, R]) { gr.fillStyle(0x4a3018, 1).fillRect(x - 6, y0 - 26, 12, BRIDGE_H + 30); gr.fillStyle(0x6a4a28, 1).fillRect(x - 8, y0 - 30, 16, 8); }
+    // мост — растровый
+    const br = this.g.add.image((p.x0 + p.x1) / 2, p.by + BRIDGE_H / 2 + 22, 'b_bridge').setOrigin(0.5, 1).setDepth(p.by - BRIDGE_H / 2);
+    br.setScale((p.x1 - p.x0 + 90) / br.width);
+    p.imgs.push(br);
   }
 
   gapAt(x) { for (const p of this.gaps) if (x > p.x0 - 2 && x < p.x1 + 2) return p; return null; }

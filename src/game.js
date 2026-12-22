@@ -14,7 +14,7 @@ import { Rig, Puppet } from './rig.js';
 import { castSkill } from './skills.js';
 import { heroVoice, bossRoar } from './audio.js';
 import { BOSS_SPECIAL2 } from './camp2.js';
-import { BOSS_SPECIAL3 } from './camp3.js';
+import { BOSS_SPECIAL3, MON_FALLBACK3 } from './camp3.js';
 import { fgTexture, FG_H } from './tex.js';
 import { Stacks, RES_CAP } from './buffs.js';
 import { sfx, castSound, setMusic } from './audio.js';
@@ -810,7 +810,8 @@ export class GameScene extends Phaser.Scene {
     if (this.area) x = Phaser.Math.Clamp(x, this.area.x0 + 120, this.area.x0 + this.area.len - 120);
     const lvl = def.boss ? 7 + biomeOf(x) * 6 + (H.s.diff || 0) * 24 : this.zoneLevel(x);
     y = clampY(y ?? rnd(LANE_TOP, LANE_BOT));
-    const ak = `mon_${type}`;
+    let ak = `mon_${type}`;
+    if (!this.textures.exists(ak) && this.textures.exists(MON_FALLBACK3[type] || '')) ak = MON_FALLBACK3[type];
     const h = 200 * def.scale;
     const rig = this.textures.exists(ak) ? new Puppet(this, x, y, ak, h, { fly: def.fly || def.swim }) : new Rig(this, x, y, def.look, def.scale);
     // плавающие и высоко летающие держатся в толще воды или воздуха и не опускаются на дорогу

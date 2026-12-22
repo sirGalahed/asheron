@@ -197,3 +197,11 @@ export const BOOKS3 = [
     'Огонь маяка — это вопрос. Луна — ответ. Сто лет я задаю вопрос в пустоту.',
     'Если я не вернусь — разбей клетку. Свет сам найдёт дорогу.'] },
 ];
+
+// Пока нет своего арта — растровые заменители из первой кампании (никаких векторных кукол)
+export const MON_FALLBACK3 = {
+  crab: 'mon_frogman', smuggler: 'mon_cultist', moray: 'mon_kikimora', magnate: 'mon_vampire',
+  griffin: 'mon_harpy', boarder: 'mon_skeleton', stormjelly: 'mon_elemental', captain: 'mon_deathknight',
+  construct: 'mon_golem', fallen: 'mon_wraith', shade: 'mon_wraith', starbeast: 'mon_imp', warden: 'mon_guardian',
+  wisp: 'mon_imp', plasmasnake: 'mon_salamander', crystal: 'mon_golem', balllight: 'mon_elemental', archon: 'mon_lich',
+};
