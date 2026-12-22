@@ -120,11 +120,8 @@ export function spentPoints(s = H.s) {
 }
 // Полный сброс: все навыки забываются и снимаются с панели, все вложенные ранги
 // (включая первый ранг каждого навыка) возвращаются очками — набирайте заново.
-export function respecRefund(s = H.s) {
-  let n = 0;
-  for (const id of skillIds(s)) { const k = s.skills[id]; n += k.r + k.e[0] + k.e[1] + k.e[2] + (k.p || []).filter((x) => x === 0 || x === 1).length; }
-  return n;
-}
+// при сбросе возвращается ровно то, что было потрачено: бесплатный первый ранг (выбор на новом уровне) не возвращается
+export function respecRefund(s = H.s) { return spentPoints(s); }
 export function respec(s = H.s) {
   s.points += respecRefund(s);
   for (const id of skillIds(s)) { const k = s.skills[id]; k.r = 0; k.e = [0, 0, 0]; k.p = [null, null, null]; k.bought = false; }
