@@ -5,12 +5,14 @@ import { CLASSES } from './classes.js';
 import { Weather } from './weather.js';
 import { Obstacles } from './obstacles.js';
 import { Arena } from './arena.js';
+import { Sea } from './sea.js';
 import { RARITY, makeItem, UNIQUES, rollRarity, EPOCH_BY_ID, SLOTS, setLootBiome, setLootDiff } from './items.js';
 import { buildTextures } from './tex.js';
 import { Rig, Puppet } from './rig.js';
 import { castSkill } from './skills.js';
 import { heroVoice, bossRoar } from './audio.js';
 import { BOSS_SPECIAL2 } from './camp2.js';
+import { BOSS_SPECIAL3 } from './camp3.js';
 import { fgTexture, FG_H } from './tex.js';
 import { Stacks, RES_CAP } from './buffs.js';
 import { sfx, castSound, setMusic } from './audio.js';
@@ -30,6 +32,7 @@ const BOSS_SPECIAL = {
   emberlord: [{ p: 'lava', c: 0xff4a1a, throw: true, sc: 0.5 }, { p: 'pillar', c: 0xffd040, sc: 0.95 }],
   guardian: [{ p: 'spear', c: 0xb070ff, throw: true, sky: true, sc: 0.7 }, { p: 'bones', c: 0xf0e8d0, sc: 0.8 }],
   ...BOSS_SPECIAL2,
+  ...BOSS_SPECIAL3,
 };
 export class GameScene extends Phaser.Scene {
   constructor() { super('game'); }
@@ -50,10 +53,10 @@ export class GameScene extends Phaser.Scene {
 
   // ---- «В группу!»: кто сейчас играет в этой кампании ----
   groupTargets() {
-    const pre = CAMP === 2 ? 'c2:' : '', out = [];
+    const pre = CAMP > 1 ? `c${CAMP}:` : '', out = [];
     for (const [, p] of NET.peers) {
       const st = p.st; if (!st || typeof st.k !== 'string' || typeof st.x !== 'number') continue;
-      if (pre ? !st.k.startsWith(pre) : st.k.startsWith('c2:')) continue;
+      if (pre ? !st.k.startsWith(pre) : /^c\d:/.test(st.k) || st.k.startsWith('arena')) continue;
       const id = st.k.slice(pre.length), A = id === 'm' ? null : AREAS.find((a) => a.id === id);
       if (id !== 'm' && !A) continue;
       out.push({ n: String(st.n || 'Странник').slice(0, 24), id, A, x: st.x, y: st.y, where: A ? A.name : BIOMES[biomeOf(st.x)]?.name || '' });
@@ -67,7 +70,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   // ---- память: тяжёлые картинки держим только для текущего края ----
-  dngUrl(i) { return CAMP === 2 ? `img/c2/dng_${i}.jpg` : `img/dng_${i}.jpg`; }
+  dngUrl(i) { return CAMP > 1 ? `img/c${CAMP}/dng_${i}.jpg` : `img/dng_${i}.jpg`; }
   biomeKeys(i) { const A = ART(); return [`bg_${i}`, `near_${i}`, `ravine_${i}`].filter((k) => A[k]).concat(`dng_${i}`); }
   biomeReady(i) { return this.biomeKeys(i).every((k) => this.textures.exists(k) || this.dngBad?.[k]); }
   ensureBiome(i, cb) {
@@ -148,6 +151,7 @@ export class GameScene extends Phaser.Scene {
     this.ambush = 10; this.saveT = 0; this.hudT = 0;
     this.refreshCaches();
     this.obs.build();
+    if (BIOMES.some((B) => B.underwater)) { this.sea = new Sea(this); this.sea.build(); }
 
     const cam = this.cameras.main;
     this.setBounds(null);
@@ -396,7 +400,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   // ---------- мультиплеер: отправка своего состояния и отрисовка чужих героев ----------
-  landKey() { if (this.arena?.on) return `arena:${Math.random()}`; return (CAMP === 2 ? 'c2:' : '') + (this.area ? this.area.id : 'm'); }
+  landKey() { if (this.arena?.on) return `arena:${Math.random()}`; return (CAMP > 1 ? `c${CAMP}:` : '') + (this.area ? this.area.id : 'm'); }
   netTick(dt) {
     const s = H.s, hero = this.hero;
     if (!hero) return;
@@ -571,7 +575,7 @@ export class GameScene extends Phaser.Scene {
     this.cameras.main.centerOn(x, VIEW_H / 2);
     this.cur = biomeOf(x); this.showSet(this.setKeyAt(x), true);
     this.resetSpawns();
-    bus.emit('toast', A ? A.name : (inVillage(x) ? BIOMES[this.cur].village : BIOMES[this.cur].name));
+    if (!this.arena?.on) bus.emit('toast', A ? A.name : (inVillage(x) ? BIOMES[this.cur].village : BIOMES[this.cur].name));
     this.placeBackPortal();
     save();
   }
@@ -727,7 +731,7 @@ export class GameScene extends Phaser.Scene {
     this.dropLoot(c.x, c.y, 'item', it);
     this.dropLoot(c.x + 30, c.y, 'gold', 40 + s.level * 12);
     this.refreshCaches();
-    bus.emit('dialog', { name: 'Тайник', lines: [CAMP === 2 ? `Под слоем песка — кувшин. Внутри: ${it.name} и глиняная табличка.` : `Под слоем земли — сундук. Внутри: ${it.name} и пожелтевший лист.`, c.sec.page], page: true });
+    bus.emit('dialog', { name: 'Тайник', lines: [CAMP === 3 ? `Под слоем ила — окованный ящик. Внутри: ${it.name} и страница вахтенного журнала.` : CAMP === 2 ? `Под слоем песка — кувшин. Внутри: ${it.name} и глиняная табличка.` : `Под слоем земли — сундук. Внутри: ${it.name} и пожелтевший лист.`, c.sec.page], page: true });
     save();
   }
 
@@ -795,7 +799,9 @@ export class GameScene extends Phaser.Scene {
     y = clampY(y ?? rnd(LANE_TOP, LANE_BOT));
     const ak = `mon_${type}`;
     const h = 200 * def.scale;
-    const rig = this.textures.exists(ak) ? new Puppet(this, x, y, ak, h, { fly: def.fly }) : new Rig(this, x, y, def.look, def.scale);
+    const rig = this.textures.exists(ak) ? new Puppet(this, x, y, ak, h, { fly: def.fly || def.swim }) : new Rig(this, x, y, def.look, def.scale);
+    // плавающие и высоко летающие держатся в толще воды или воздуха и не опускаются на дорогу
+    if (def.fly || def.swim) { rig.fly = true; rig.flyH = def.swim ? 120 : def.high ? 150 : 60; }
     if (def.tint && !this.textures.exists(ak)) { rig.tintAll = def.tint; rig.restoreTint(); }
     rig.face(-1);
     // сложность: с «Кошмара» враги намного крепче и злее, каждая следующая — ещё сильнее
@@ -951,6 +957,7 @@ export class GameScene extends Phaser.Scene {
       setMusic({ biome: biomeOf(hero.x), village: inVillage(hero.x), battle: !!this.battle, cls: s.cls });
     }
     this.obs?.update(dt);
+    this.sea?.update(dt);
     this.weather?.update(dt, BIOMES[this.area ? this.area.bi : biomeOf(hero.x)]?.id, this.area?.kind === 'cave');
     this.saveT += dt; if (this.saveT > 8) { this.saveT = 0; save(); }
     this.hudT += dt; if (this.hudT > 0.08) { this.hudT = 0; bus.emit('hud', this.hudData()); }
@@ -1019,7 +1026,7 @@ export class GameScene extends Phaser.Scene {
       potions: s.potions, gold: s.gold, points: s.points, stk: { n: this.stk.n, v: this.stk.v, max: this.stk.def.max, idle: this.stk.idle },
       prompt: this.nearNpc()?.name || null,
       diff: H.s.diff ? diffName(H.s.diff) : '',
-      zone: this.area ? `${this.area.name} · ур. ${this.zoneLevel(x)}` : inVillage(x) ? BIOMES[bi].village : `${BIOMES[bi].name} · ур. ${this.zoneLevel(x)}`,
+      zone: this.arena?.on ? 'Арена' : this.area ? `${this.area.name} · ур. ${this.zoneLevel(x)}` : inVillage(x) ? BIOMES[bi].village : `${BIOMES[bi].name} · ур. ${this.zoneLevel(x)}`,
       buff: !!this.buff, guard: !!this.guard, minions: this.minions.length,
     };
   }
@@ -1249,7 +1256,7 @@ export class GameScene extends Phaser.Scene {
       (this.gates || []).filter((g) => g.bi === bi).forEach((g) => { this.tweens.add({ targets: g.img, scaleY: g.img.scaleY * 0.97, yoyo: true, duration: 160, repeat: 2, onComplete: () => { g.img.setTexture('p_gate_open'); if (g.img.y > LANE_TOP + 40) g.img.setDepth(LANE_TOP - 30); } }); this.floatText?.(g.img.x, g.img.y - 440, 'Ворота открыты!', '#ffe08a'); });
       bus.emit('boss', null);
       for (let i = 0; i < 4; i++) this.dropLoot(e.x - 60 + i * 40, e.y, 'item', makeItem(e.lvl + 1, i === 0 ? 5 : i === 1 ? 4 : Math.max(2, rollRarity(0.2)), null, C));
-      if (bi === BIOMES.length - 1 && !s.ended) { s.ended = true; this.time.delayedCall(1200, () => bus.emit('dialog', { name: CAMP === 2 ? 'Небесная Обсерватория' : 'Край дороги', lines: [...ENDING, ...(s.pages.length >= 5 ? [CAMP === 2 ? 'Пять табличек звездочёта ложатся одна к другой. Под ногами впервые появляется твоя тень.' : 'Пять страниц записок складываются в одну. Теперь ты помнишь своё имя.'] : [])], page: true, then: () => { this.victoryShown = true; bus.emit('victory'); } })); }
+      if (bi === BIOMES.length - 1 && !s.ended) { s.ended = true; this.time.delayedCall(1200, () => bus.emit('dialog', { name: CAMP === 3 ? 'Вершина Столпа' : CAMP === 2 ? 'Небесная Обсерватория' : 'Край дороги', lines: [...ENDING, ...(s.pages.length >= 5 ? [CAMP === 3 ? 'Пять страниц журнала складываются в одну. На обороте — карта звёзд, а в углу твоё имя, вписанное рукой смотрителя.' : CAMP === 2 ? 'Пять табличек звездочёта ложатся одна к другой. Под ногами впервые появляется твоя тень.' : 'Пять страниц записок складываются в одну. Теперь ты помнишь своё имя.'] : [])], page: true, then: () => { this.victoryShown = true; bus.emit('victory'); } })); }
       else bus.emit('toast', `${e.def.name} повержен! Путь к деревне ${BIOMES[bi + 1]?.village || ''} свободен.`);
       save();
     } else if (e.def.champ) {
@@ -1339,7 +1346,7 @@ export class GameScene extends Phaser.Scene {
       if (e.leap) {
         const L = e.leap; L.t += dt; const k = Math.min(1, L.t / L.dur);
         e.x = L.x0 + (L.x1 - L.x0) * k; e.y = clampY(L.y0 + (L.y1 - L.y0) * k);
-        place(); e.rig.y = e.y - Math.sin(k * Math.PI) * 150; e.rig.update(dt, 0); this.drawBar(e);
+        place(); e.rig.y = e.y - Math.sin(k * Math.PI) * (e.def.swim || e.def.fly ? 0 : 150); e.rig.update(dt, 0); this.drawBar(e); // летуны и пловцы бросаются по прямой
         if (k >= 1) {
           e.leap = null; e.cd = e.def.atkCd * 1.6;
           this.ringFx(e.x, e.y, 0xd8c8a0, 120, 0.6);
@@ -1446,7 +1453,7 @@ export class GameScene extends Phaser.Scene {
   drawBar(e) {
     const g = e.bar; g.clear();
     if (e.hp <= 0 || e.def.boss || e.def.champ) return;
-    const w = 70 * Math.max(0.8, e.def.scale), y = e.y - 222 * e.def.scale * depthScale(e.y) - 6 - (e.def.fly ? 60 : 0);
+    const w = 70 * Math.max(0.8, e.def.scale), y = e.y - 222 * e.def.scale * depthScale(e.y) - 6 - (e.rig.fly ? e.rig.flyH || 60 : 0);
     g.fillStyle(0x140c08, 0.8).fillRect(e.x - w / 2 - 2, y - 2, w + 4, 10);
     g.fillStyle(e.vuln ? 0xb060ff : 0xc0281c, 1).fillRect(e.x - w / 2, y, w * Math.max(0, e.hp / e.maxHp), 6);
     if (e.stun > 0) g.fillStyle(0xffd27a, 1).fillRect(e.x - w / 2, y + 7, w * Math.min(1, e.stun / 2), 2);

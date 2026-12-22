@@ -4,6 +4,7 @@ import { LANE_TOP, LANE_BOT, SEG, VILLAGE_W, BIOMES, SECRETS, CAMP, AREAS, villa
 import { H, bus, stats, cls } from './state.js';
 import { makeItem, rollRarity } from './items.js';
 import { BOOKS1, BOOKS2 } from './books.js';
+import { BOOKS3 } from './camp3.js';
 
 const MID = Math.round((LANE_TOP + LANE_BOT) / 2);
 const ART = () => window.ASH_ART || {};
@@ -47,7 +48,7 @@ export class Obstacles {
       // в 3-м и 5-м крае — второе препятствие
       if (bi >= 2) { const k2 = kinds[(bi + CAMP + 1) % 3], x2 = place(700, 5000, 11800); if (x2) this.makeBarrier(`${CAMP}_${bi}_${k2}2`, k2, x2); }
       { const x = place(420); if (x) this.makeTrap(x, Math.round(LANE_TOP + 35 + r() * (LANE_BOT - LANE_TOP - 70)), TRAPS[Math.floor(r() * TRAPS.length)]); }
-      const bx = place(450); if (bx) this.makeBook(`${CAMP}_${bi}`, bx, (CAMP === 2 ? BOOKS2 : BOOKS1)[bi]);
+      const bx = place(450); if (bx) this.makeBook(`${CAMP}_${bi}`, bx, (CAMP === 3 ? BOOKS3 : CAMP === 2 ? BOOKS2 : BOOKS1)[bi]);
       for (let i = 0; i < 2; i++) { const x = place(420); if (x) this.makeFallen(`${CAMP}_${bi}_${i}`, x, Math.round(LANE_TOP + 40 + r() * (LANE_BOT - LANE_TOP - 60)), Math.floor(r() * 3)); }
     });
     // по одной ловушке на каждой боковой дороге и в пещерах

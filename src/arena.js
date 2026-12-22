@@ -2,7 +2,7 @@
 // Соперник — живой игрок (подбор 5 секунд через сервер) или бот: случайный герой того же уровня
 // со случайным набором умений своего класса. За победу — золотая звезда (до 5).
 import Phaser from 'phaser';
-import { LANE_TOP, LANE_BOT, VIEW_H, SEG, VILLAGE_W, BIOMES, CAMP, villageX, bossX, depthScale } from './world.js';
+import { LANE_TOP, LANE_BOT, VIEW_H, BIOMES, CAMP, AREAS, depthScale } from './world.js';
 import { CLASSES } from './classes.js';
 import { NET, arenaSend, player } from './net.js';
 import { H, bus, stats, rnd, pick, save } from './state.js';
@@ -59,22 +59,8 @@ export class Arena {
     el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop');
   }
 
-  // точка боя в крае: подальше от ловушек, преград, деревни и порталов
-  spot(bi) {
-    const g = this.g, busy = [];
-    const o = g.obs;
-    if (o) { o.bars.forEach((b) => busy.push(b.x, b.x0 - 300, b.x1 + 300, b.plateAt?.x ?? b.x)); o.traps.forEach((t) => busy.push(t.x)); o.items.forEach((n) => busy.push(n.x)); }
-    (g.portals || []).forEach((p) => busy.push(p.x));
-    (g.npcs || []).forEach((n) => busy.push(n.x));
-    (g.gates || []).forEach((q) => busy.push(q.img?.x ?? q.x));
-    const a = villageX(bi) + VILLAGE_W + 900, b = bossX(bi) - 1300;
-    // самое свободное место; среди почти одинаково свободных — случайное
-    const sc = [];
-    for (let x = a; x < b; x += 50) sc.push({ x, d: Math.min(4000, ...busy.map((q) => Math.abs(q - x))) });
-    const top = Math.max(...sc.map((o) => o.d));
-    const ok = sc.filter((o) => o.d >= Math.min(top, 1000) - 1);
-    return (ok.length ? pick(ok) : sc[0]).x;
-  }
+  // арена — отдельное место за пределами всех дорог: там нет ни декораций, ни ловушек, ни порталов
+  spot() { return Math.max(...AREAS.map((A) => A.x0 + A.len)) + 20000; }
 
   // ---------- начало боя ----------
   begin(mode, foe, bi, side) {
@@ -82,14 +68,14 @@ export class Arena {
     this.cd(null);
     if (g.heroDown > 0 || s.hp <= 0) return;
     const ret = { x: g.hero.x, y: g.hy, A: g.area || null };
-    const cx = this.spot(bi);
+    const cx = this.spot();
     // средний удар героя: от него считаются «очки здоровья» обоих бойцов на арене
     let sum = 0; for (let i = 0; i < 24; i++) sum += g.roll(1).d;
     this.hitBase = Math.max(1, sum / 24) * HITS;
     this.on = true; this.mode = mode; this.ret = ret; this.cx = cx; this.done = false; this.sendT = 0; this.t = 0;
     g.goTo(cx + (side ? 340 : -340), MID);
     s.x = ret.x; s.y = ret.y; // в сохранении герой остаётся у камня
-    g.cameras.main.stopFollow(); g.cameras.main.centerOn(cx, VIEW_H / 2);
+    g.cameras.main.stopFollow(); g.cameras.main.setBounds(cx - 3000, 0, 6000, VIEW_H); g.cameras.main.centerOn(cx, VIEW_H / 2);
     if (g.obs) g.obs.off = true;
     s.hp = st.maxHp; s.mana = st.maxMana;
     this.half = Math.min(620, g.cameras.main.width / g.cameras.main.zoom / 2 - 90);
@@ -120,10 +106,28 @@ export class Arena {
     g.enemies.push(e);
     bus.emit('boss', e);
     this.label = g.add.text(fx, MID - 300, def.name, { fontFamily: 'Georgia, serif', fontSize: '18px', color: '#ffb0a0', stroke: '#140a08', strokeThickness: 5 }).setOrigin(0.5).setDepth(4000);
-    bus.emit('toast', `Арена · ${BIOMES[bi].name}`);
+    this.backdrop(true);
     this.cd('Бой!', mode === 'bot' ? `Соперник: ${name}, ${CLASSES[c].name}` : `Соперник: ${name}`);
     setTimeout(() => { if (this.on) this.cd(null); }, 1300);
     bus.emit('arena');
+  }
+
+  // задник арены — одна картина на весь экран (поверх фонов края, под бойцами)
+  backdrop(on) {
+    const g = this.g;
+    const front = (v) => Object.entries(g.sets || {}).forEach(([k, set]) => set.layers.forEach((l) => { if (l.s.depth >= 4999 && (!v || k === g.curKey)) l.s.setVisible(v); }));
+    this.hideFront = () => front(false);
+    if (!on) { this.bg?.setVisible(false); front(true); return; }
+    const show = () => {
+      if (!this.on) return;
+      const cam = g.cameras.main;
+      if (!this.bg) this.bg = g.add.image(0, 0, 'arena_bg').setOrigin(0).setScrollFactor(0).setDepth(9);
+      this.bg.setVisible(true).setDisplaySize(cam.width / cam.zoom, VIEW_H);
+      front(false);
+    };
+    if (g.textures.exists('arena_bg')) return show();
+    g.load.image('arena_bg', 'img/arena_bg.jpg');
+    g.load.once('complete', show); g.load.start();
   }
 
   // границы арены: экран не прокручивается
@@ -134,6 +138,7 @@ export class Arena {
     if (!this.on) return;
     const g = this.g, e = this.foe;
     this.t += dt;
+    if (this.bg?.visible) this.hideFront?.(); // фоны края могли догрузиться позже
     if (e && e.hp > 0) {
       e.x = Phaser.Math.Clamp(e.x, this.minX(), this.maxX());
       this.label.setPosition(e.x, e.y - 300 * depthScale(e.y) + (e.rig.jumpY || 0));
@@ -261,6 +266,7 @@ export class Arena {
     g.heroDown = 0; g.hero.frozen = false; g.hero.body.angle = 0;
     H.s.hp = st.maxHp; H.s.mana = st.maxMana;
     g.goTo(this.ret.x, this.ret.y, this.ret.A);
+    this.backdrop(false);
     g.cameras.main.startFollow(g.hero.root, true, 0.12, 0);
     bus.emit('arena');
   }

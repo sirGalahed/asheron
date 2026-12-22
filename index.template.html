@@ -340,6 +340,11 @@ table.lead td{padding:4px 6px;border-bottom:1px solid #2a1e14}
 .camp .abtns button{flex:1 1 120px;min-height:44px}
 .rating-ov{position:fixed;inset:0;z-index:100;background:#000a;display:flex;align-items:center;justify-content:center;padding:16px}
 .rating-ov .panel{position:relative;width:min(720px,100%);max-height:90dvh;overflow:auto}
+#air{position:absolute;left:12px;top:72px;z-index:5;display:flex;align-items:center;gap:8px;font:600 14px var(--fh);color:#bff0ff;text-shadow:0 1px 2px #000;pointer-events:none}
+#air b{display:block;width:180px;height:12px;border:1px solid #6ac8e8;border-radius:6px;background:#04202ab0;overflow:hidden}
+#air i{display:block;height:100%;background:linear-gradient(#bff4ff,#3aa8d8);transition:width .2s}
+#air.low b{border-color:#ff8a8a;animation:airlow .6s infinite alternate}
+@keyframes airlow{to{box-shadow:0 0 10px #ff6060}}
 #online{position:absolute;right:12px;top:10px;z-index:5;font:600 14px var(--fh);color:#bfe0ff;background:#0a0608b0;border:1px solid #4a6a8a;border-radius:3px;padding:3px 10px;pointer-events:none}
 #chat{position:absolute;left:12px;bottom:calc(var(--hudh) + 12px);z-index:6;width:min(420px,58%);pointer-events:none;display:grid;gap:4px}
 #chat .log{display:grid;gap:2px;max-height:30vh;overflow:hidden;align-content:end}

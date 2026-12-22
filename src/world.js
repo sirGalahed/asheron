@@ -1,4 +1,5 @@
 import { BIOMES2, AREA_NAMES2, MONSTERS2, NPC_NAMES2, ELDER2, RUMORS2, SECRETS2, ENDING2, STORY2, VICTORY2 } from './camp2.js';
+import { BIOMES3, AREA_NAMES3, MONSTERS3, NPC_NAMES3, ELDER3, RUMORS3, SECRETS3, ENDING3, STORY3, VICTORY3 } from './camp3.js';
 // Мир: пять деревень, пять краёв, враги, слухи, тайны.
 
 export const VIEW_H = 720;
@@ -263,20 +264,22 @@ export const CAMPAIGNS = [
   { id: 1, name: 'Дорога Ашерона', sub: 'Пять краёв от врат вечного города до Последнего Огня', img: 'img/loading.jpg',
     story: ['Вечный город Ашерон тысячу лет назад закрыл свои врата. Каждые двадцать лет они выпускают одного человека — без имени и памяти.', 'Твоя дорога ведёт на восток: через Ржавый лес, топи и горы, сквозь пепел — к Последнему Огню на краю мира.'] },
   { id: 2, name: 'Пустынный рок', sub: 'Пять краёв империи Сет-Ахмар, где солнце в цепях', img: 'img/camp2.jpg', story: STORY2 },
+  { id: 3, name: 'Лунный прилив', sub: 'От морского дна до Столпа Света, где заперта Луна', img: 'img/camp3.jpg', story: STORY3, wip: true },
 ];
 export let CAMP = 1;
 export let VICTORY_TEXT = '';
-Object.assign(MONSTERS, MONSTERS2);
+Object.assign(MONSTERS, MONSTERS2, MONSTERS3);
 const C1 = { biomes: BIOMES.map((b) => ({ ...b })), areaNames: JSON.parse(JSON.stringify(AREA_NAMES)), npc: VILLAGE_NPCS.map((n) => [...n.name]), elder: ELDER.map((x) => [...x]), rumors: RUMORS.map((x) => [...x]), secrets: [...SECRETS], ending: [...ENDING] };
 const fill = (arr, src) => { arr.length = 0; arr.push(...src); };
 // Выбор кампании — до запуска игровой сцены (смена кампании перезагружает страницу)
 export function setCampaign(n) {
-  CAMP = n === 2 ? 2 : 1;
-  const c2 = CAMP === 2;
-  fill(BIOMES, c2 ? BIOMES2.map((b) => ({ ...b })) : C1.biomes.map((b) => ({ ...b })));
-  const an = c2 ? AREA_NAMES2 : C1.areaNames; for (const k of Object.keys(AREA_NAMES)) AREA_NAMES[k] = [...an[k]];
-  VILLAGE_NPCS.forEach((n, i) => { n.name = c2 ? [...NPC_NAMES2[n.kind]] : [...C1.npc[i]]; });
-  fill(ELDER, c2 ? ELDER2 : C1.elder); fill(RUMORS, c2 ? RUMORS2 : C1.rumors); fill(SECRETS, c2 ? SECRETS2 : C1.secrets); fill(ENDING, c2 ? ENDING2 : C1.ending);
-  VICTORY_TEXT = c2 ? VICTORY2 : '';
+  CAMP = n === 2 || n === 3 ? n : 1;
+  const D = CAMP === 2 ? { b: BIOMES2, a: AREA_NAMES2, n: NPC_NAMES2, e: ELDER2, r: RUMORS2, s: SECRETS2, end: ENDING2, v: VICTORY2 }
+    : CAMP === 3 ? { b: BIOMES3, a: AREA_NAMES3, n: NPC_NAMES3, e: ELDER3, r: RUMORS3, s: SECRETS3, end: ENDING3, v: VICTORY3 } : null;
+  fill(BIOMES, (D ? D.b : C1.biomes).map((b) => ({ ...b })));
+  const an = D ? D.a : C1.areaNames; for (const k of Object.keys(AREA_NAMES)) AREA_NAMES[k] = [...an[k]];
+  VILLAGE_NPCS.forEach((n, i) => { n.name = D ? [...D.n[n.kind]] : [...C1.npc[i]]; });
+  fill(ELDER, D ? D.e : C1.elder); fill(RUMORS, D ? D.r : C1.rumors); fill(SECRETS, D ? D.s : C1.secrets); fill(ENDING, D ? D.end : C1.ending);
+  VICTORY_TEXT = D ? D.v : '';
   genAreas();
 }

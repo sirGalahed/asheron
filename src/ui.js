@@ -358,7 +358,7 @@ export function openInventory() {
         <div class="fig">${invPortrait ? `<img src="${invPortrait}" alt="Герой">` : ''}</div>
         <div class="st2">
           <span>❤ <b>${st.maxHp}</b></span><span>✦ <b>${st.maxMana}</b></span><span>⚔ <b>${num(st.min)}–${num(st.max)}</b></span><span>⛨ <b>${num(st.armor)}</b></span><span>Сопр. <b>${Math.round(st.res * 100)}%</b></span><span>Крит <b>${Math.round(st.crit * 100)}%</b></span>${st.dmgMul > 1 ? `<span>Урон <b>+${Math.round((st.dmgMul - 1) * 100)}%</b></span>` : ''}${st.cdr ? `<span>Перезар. <b>−${Math.round(st.cdr * 100)}%</b></span>` : ''}
-          <span class="pages">${CAMP === 2 ? 'Таблички' : 'Записки'}: ${s.pages.length}/${SECRETS.length}${s.pages.length ? ' · <button class="link" id="readp">читать</button>' : ''}</span>
+          <span class="pages">${CAMP === 3 ? 'Журнал' : CAMP === 2 ? 'Таблички' : 'Записки'}: ${s.pages.length}/${SECRETS.length}${s.pages.length ? ' · <button class="link" id="readp">читать</button>' : ''}</span>
         </div>
       </div>
       <div class="bagbox"><div class="bagh">Сумка <small>${s.bag.length}/${BAG_SIZE} · двойное нажатие — надеть или снять</small></div>
@@ -398,7 +398,7 @@ export function openInventory() {
     if (!dropArm) { dropArm = true; openInventory(); setTimeout(() => { if (dropArm) { dropArm = false; if (modal === 'inv') openInventory(); } }, 4000); return; }
     dropArm = false; const n = droppable.length; s.bag = s.bag.filter((it) => !droppable.includes(it)); selected = null; save(); bus.emit('bag'); toast(`Выброшено вещей: ${n}`); openInventory();
   };
-  const rp = $('#readp', m); if (rp) rp.onclick = () => openDialog({ name: CAMP === 2 ? 'Таблички звездочёта' : 'Записки стража', lines: s.pages.map((id) => SECRETS.find((x) => x.id === id).page), page: true });
+  const rp = $('#readp', m); if (rp) rp.onclick = () => openDialog({ name: CAMP === 3 ? 'Вахтенный журнал маяка' : CAMP === 2 ? 'Таблички звездочёта' : 'Записки стража', lines: s.pages.map((id) => SECRETS.find((x) => x.id === id).page), page: true });
   wireDetail(m, openInventory);
 }
 function detailHtml() {
@@ -559,7 +559,7 @@ function showVictory() {
   const m = open('victory', `
     <h2>Путь пройден</h2>
     <div class="victory">
-      <p class="sub">${CAMP === 2 ? esc(VICTORY_TEXT) : 'Страж пал, и дорога Ашерона замкнулась кольцом.'} Вас вернёт в ${esc(BIOMES[0].village)}, где путь начнётся снова.</p>
+      <p class="sub">${CAMP > 1 ? esc(VICTORY_TEXT) : 'Страж пал, и дорога Ашерона замкнулась кольцом.'} Вас вернёт в ${esc(BIOMES[0].village)}, где путь начнётся снова.</p>
       <p>Сейчас сложность: <b>${esc(diffName(d))}</b>. На «${esc(diffName(d + 1))}» монстры в ${esc(BIOMES[0].name)} вчетверо крепче, чем были в ${esc(BIOMES[4].name)}, и каждый новый край — ещё вдвое. Добыча богаче.</p>
       <p class="hint">Уровень, навыки, вещи и золото остаются с вами. Боссы, деревни и сундуки на путях открываются заново.</p>
     </div>

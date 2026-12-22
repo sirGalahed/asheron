@@ -66,7 +66,9 @@ const title = document.getElementById('title');
 // после героя — выбор кампании; вторая кампания подгружает свой арт (art2.js)
 let picking = false, begun = false;
 const pickCampRef = {};
-const pickCamp = (fresh) => showCampaigns(title, H.s, CAMPAIGNS, Object.assign(pickCampRef, {
+// кампании в работе видны только с ?dev в адресе
+const DEV = /[?&]dev\b/.test(location.search);
+const pickCamp = (fresh) => showCampaigns(title, H.s, CAMPAIGNS.filter((c) => !c.wip || DEV), Object.assign(pickCampRef, {
   onBack: () => { H.s = null; H.cid = null; title.__redraw(); },
   onRating: () => {
     // сервер подключаем заранее, чтобы взять общий рейтинг; без него — победы на этом устройстве
@@ -96,10 +98,12 @@ const pickCamp = (fresh) => showCampaigns(title, H.s, CAMPAIGNS, Object.assign(p
     setCampaign(n);
     const first = useCampaign(H.s, n, SEG) || fresh;
     const go = () => { if (first && !noStory) storyOnReady(n); begin(); };
-    if (n === 2 && !window.ASH_ART2) {
+    // своя графика кампании (art2.js, art3.js) подгружается поверх общей
+    const key = `ASH_ART${n}`;
+    if (n > 1 && !window[key]) {
       showLoading();
-      const sc = document.createElement('script'); sc.src = 'art2.js';
-      sc.onload = () => { Object.assign(window.ASH_ART, window.ASH_ART2 || {}); go(); };
+      const sc = document.createElement('script'); sc.src = `art${n}.js`;
+      sc.onload = () => { Object.assign(window.ASH_ART, window[key] || {}); go(); };
       sc.onerror = go; document.head.appendChild(sc);
     } else go();
   },
