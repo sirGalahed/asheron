@@ -97,7 +97,7 @@ export function initUI() {
   bus.on('stars', drawStars); bus.on('ready', drawStars); setTimeout(drawStars, 0);
   bus.on('ar_top', (d) => { if (modal === 'arenatop') openArenaTop(null, d); });
   bus.on('death', showDeath);
-  bus.on('victory', () => { const id = CAMP > 1 && rewardOf(CAMP); if (id && unlock(id)) showUnlock(id, showVictory); else showVictory(); });
+  bus.on('victory', () => { const id = rewardOf(CAMP); if (id && unlock(id)) showUnlock(id, showVictory); else showVictory(); });
   bus.on('boss', (e) => { const b = $('#boss'); b.hidden = !e; if (e) { G.bossRef = e; b.querySelector('span').textContent = e.def.name; } });
   bus.on('bag', () => { if (modal === 'inv') openInventory(); });
   bus.on('gear', () => { if (modal === 'inv') openInventory(); });

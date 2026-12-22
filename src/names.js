@@ -9,10 +9,11 @@ const EPITHET = {
   sorceress: ['Пепельная', 'Звездочтица', 'из Белой Башни', 'Огневласая', 'Северная'],
   paladin: ['Белая Стена', 'Светлый', 'из Ашерона', 'Щитоносец', 'Праведный'],
   necromancer: ['Костяной', 'Могильщик', 'из Склепа', 'Бледный', 'Безмолвный'],
+  oracle: ['Слепая', 'Провидица', 'из Курганов', 'Вещая', 'Безмолвная'],
   dervish: ['Белый Вихрь', 'из Сет-Ахмара', 'Песчаный', 'Танцующий', 'Солнечный'],
   tidecaller: ['Морская', 'из Глубин', 'Жемчужная', 'Лунная', 'Пенная'],
 };
-const FEMALE = { amazon: true, sorceress: true, tidecaller: true };
+const FEMALE = { amazon: true, sorceress: true, tidecaller: true, oracle: true };
 const pick = (a) => a[Math.floor(Math.random() * a.length)];
 export function randomName(cls = 'barbarian') {
   const S = FEMALE[cls] ? A.female : A.male;

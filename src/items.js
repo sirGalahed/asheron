@@ -28,6 +28,7 @@ export const CLASS_STYLES = {
   sorceress: { chest: ['robe'], helm: ['circlet', 'hood'] },
   paladin: { chest: ['tabard'], helm: ['helm'] },
   necromancer: { chest: ['robe'], helm: ['hood'] },
+  oracle: { chest: ['robe'], helm: ['hood', 'circlet'] },
   dervish: { chest: ['robe'], helm: ['hood'] },
   tidecaller: { chest: ['robe'], helm: ['circlet'] },
 };

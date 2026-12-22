@@ -206,6 +206,49 @@ export function castSkill(g, id, ss, def) {
       used.forEach((c, i) => g.time.delayedCall(120 + i * 150, () => g.explodeCorpse(c, ss)));
       return true;
     }
+    // ---- Оракул ----
+    case 'doom': {
+      const big = (e) => e.def.boss || e.def.champ || e.def.arena;
+      let near = g.enemies.filter((e) => e.hp > 0 && !e.doom && ell(e, hx, hy) < ss.range);
+      if (!near.length) return false;
+      if (ss.all && near.length < 3 && !near.some(big)) return false;
+      near.sort((a, b) => ell(a, hx, hy) - ell(b, hx, hy));
+      near = near.slice(0, ss.count);
+      face(near[0]); hero.play('cast', 0.5); g.castLock = 0.35;
+      near.forEach((e) => g.setDoom(e, ss));
+      if (ss.all) g.ringFx(hero.x, g.hy, C, ss.range);
+      return true;
+    }
+    case 'thread': {
+      const near = g.enemies.filter((e) => e.hp > 0 && !e.thread && ell(e, hx, hy) < ss.range).sort((a, b) => ell(a, hx, hy) - ell(b, hx, hy)).slice(0, ss.count);
+      if (near.length < 2) return false;
+      face(near[0]); hero.play('cast', 0.45); g.castLock = 0.3;
+      const id = (g.threadId = (g.threadId || 0) + 1);
+      near.forEach((e) => { e.thread = { id, t: ss.dur, share: ss.share }; });
+      return true;
+    }
+    case 'charm': {
+      const ok = (e) => e.hp > 0 && !e.def.boss && !e.def.champ && !e.def.arena && !e.net && !e.drop && ell(e, hx, hy) < ss.range;
+      const near = g.enemies.filter(ok).sort((a, b) => ell(a, hx, hy) - ell(b, hx, hy)).slice(0, ss.count);
+      if (!near.length) return false;
+      face(near[0]); hero.play('cast', 0.5); g.castLock = 0.35;
+      near.forEach((e) => g.charmEnemy(e, ss));
+      return true;
+    }
+    case 'decoy': {
+      if (g.minions.some((m) => m.decoy) || !g.nearest(ss.range)) return false;
+      hero.play('cast', 0.5); g.castLock = 0.35;
+      g.spawnDecoy(ss);
+      return true;
+    }
+    case 'foresee': {
+      if ((g.foresee?.n || 0) > 0 || !g.nearest(ss.range)) return false;
+      hero.play('cast', 0.4); g.castLock = 0.25;
+      g.foresee = { n: ss.n, t: ss.dur, down: ss.down };
+      g.ringFx(hero.x, g.hy, C, 140);
+      g.floatText(hero.x, g.hy - 270, `Предвидение ×${ss.n}`, '#fff0c0', 22);
+      return true;
+    }
     case 'curse': {
       const near = g.enemies.filter((e) => e.hp > 0 && ell(e, hx, hy) < ss.range && !(e.vulnT > 1));
       if (near.length < 2 && !near.some((e) => e.def.boss)) return false;

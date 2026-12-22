@@ -176,7 +176,7 @@ export class Climb {
     // враги не выходят за края дороги
     for (const e of g.enemies) if (e.hp > 0 && !e.rig.fly) e.x = Phaser.Math.Clamp(e.x, this.minX() + 20, this.maxX() - 20); // пешие — только по дороге
     // кто уехал вниз за край — исчезает
-    for (const e of g.enemies) if (e.hp > 0 && !e.def.boss && e.y > VIEW_H + 120) { e.hp = 0; e.rig.destroy(); e.bar.destroy(); }
+    for (const e of g.enemies) if (e.hp > 0 && !e.def.boss && e.y > VIEW_H + 120) { g.clearDoom(e); e.hp = 0; e.rig.destroy(); e.bar.destroy(); }
     g.enemies = g.enemies.filter((e) => e.hp > 0 || e.rig.dead);
     // дождь из врагов сверху
     const B = BIOMES[this.bi()];

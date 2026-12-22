@@ -35,6 +35,7 @@ export const LOOKS = {
   sorceress:   { skin: '#ecc8a8', skinD: '#ba9272', cloth: '#8a1a2a', clothD: '#4a0c16', pants: '#6a1422', hair: '#140c10', head: 'human', robe: true },
   paladin:     { skin: '#e0b08a', skinD: '#b07e5e', cloth: '#e8e2d4', clothD: '#a8a08e', pants: '#5a5a60', hair: '#6a4a2a', head: 'human' },
   necromancer: { skin: '#d8d0c8', skinD: '#9a928a', cloth: '#22202a', clothD: '#0e0c12', pants: '#1a181e', hair: '#0e0c10', head: 'human' },
+  oracle: { skin: '#e8d8cc', skinD: '#a89888', cloth: '#d8d0e8', clothD: '#8a80a0', pants: '#c8c0d8', hair: '#2a2028', head: 'human' },
   dervish: { skin: '#b88a5e', skinD: '#7a5636', cloth: '#f6f2e8', clothD: '#c8c0b0', pants: '#e8e2d4', hair: '#1a120c', head: 'human' },
   tidecaller: { skin: '#cfe6ea', skinD: '#8aa8b0', cloth: '#2a7a9a', clothD: '#14485e', pants: '#1e6a80', hair: '#0e3a4a', head: 'human' },
   hero:     { skin: '#e2b48e', skinD: '#b98262', cloth: '#7a3b2e', clothD: '#4c2219', pants: '#3b3631', hair: '#3a2416', head: 'human' },

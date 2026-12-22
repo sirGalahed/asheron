@@ -783,8 +783,8 @@ export class GameScene extends Phaser.Scene {
   }
 
   clearField() {
-    this.enemies.forEach((e) => { e.rig.destroy(); e.bar.destroy(); });
-    this.minions.forEach((m) => m.rig.destroy());
+    this.enemies.forEach((e) => { this.clearDoom(e); e.rig.destroy(); e.bar.destroy(); });
+    this.minions.forEach((m) => { m.rig.destroy(); m.decoy?.smoke.destroy(); if (m.charm) m.charm.e.bar.destroy(); });
     this.projectiles.forEach((p) => p.sp.destroy());
     this.zones.forEach((z) => { z.g.destroy(); z.cloud?.destroy(); z.flames?.forEach((f) => f.destroy()); });
     this.corpses.forEach((c) => c.g?.destroy());
@@ -859,6 +859,73 @@ export class GameScene extends Phaser.Scene {
     if (def.boss || def.champ) bus.emit('boss', e);
     if (def.boss) bossRoar(type, 1);
     return e;
+  }
+
+  // ---------- Оракул: рок, нить судьбы, обращение, иллюзия, падение ----------
+  setDoom(e, ss) {
+    e.doom = { t: ss.time, max: ss.time, bossPct: ss.bossPct, charmed: false };
+    if (ss.weak) { e.weak = Math.max(e.weak || 0, ss.weak); e.weakT = ss.time + 0.5; }
+    e.doom.txt = this.add.text(e.x, e.y - 260, '', { fontFamily: 'Georgia, serif', fontSize: '40px', fontStyle: 'bold', color: '#e8c8ff', stroke: '#2a1040', strokeThickness: 7 }).setOrigin(0.5).setDepth(4300);
+    e.doom.ring = this.add.image(e.x, e.y - 260, 'fx_glow').setTint(0xa070ff).setBlendMode('ADD').setScale(1.4).setAlpha(0.6).setDepth(4299);
+  }
+  updateDoom(e, dt) {
+    const D = e.doom; if (!D) return;
+    D.t -= dt;
+    const y = e.y - 230 * e.def.scale * depthScale(e.y) - 40 - (e.rig.fly ? e.rig.flyH || 60 : 0);
+    const n = Math.max(1, Math.ceil(D.t));
+    if (D.txt.text !== String(n)) { D.txt.setText(String(n)).setScale(1.5); this.tweens.add({ targets: D.txt, scale: 1, duration: 260 }); }
+    D.txt.setPosition(e.x, y); D.ring.setPosition(e.x, y).setAlpha(0.45 + 0.25 * Math.sin(D.t * 9));
+    if (D.t > 0) return;
+    this.clearDoom(e);
+    this.ringFx(e.x, e.y, 0xa070ff, 130, 0.8);
+    const big = e.def.boss || e.def.champ || e.def.arena;
+    if (big) this.hitEnemy(e, Math.max(1, e.maxHp * D.bossPct), { crit: true });
+    else { e.doomed = true; this.floatText(e.x, e.y - 220, 'Рок исполнен', '#d8b0ff', 24); this.hitEnemy(e, e.hp + 1, { quiet: true }); }
+  }
+  clearDoom(e) { if (!e.doom) return; e.doom.txt.destroy(); e.doom.ring.destroy(); e.doom = null; }
+  // враг падает: лежит dur секунд, получает больше урона
+  topple(e, dur) {
+    if (e.hp <= 0 || e.def.boss) { e.stun = Math.max(e.stun, dur * 0.4); return; }
+    e.stun = Math.max(e.stun, dur); e.vuln = Math.max(e.vuln || 0, 0.15); e.vulnT = Math.max(e.vulnT || 0, dur);
+    const r = e.rig.root; if (!r || e.fallen) return;
+    e.fallen = true; const ang = (e.rig.facing || 1) * -80;
+    this.tweens.add({ targets: r, angle: ang, duration: 220, ease: 'Quad.in', onComplete: () => this.time.delayedCall(Math.max(100, dur * 1000 - 450), () => this.tweens.add({ targets: r, angle: 0, duration: 230, onComplete: () => { e.fallen = false; } })) });
+    this.floatText(e.x, e.y - 160, 'Падает!', '#fff0c0', 20);
+  }
+  charmEnemy(e, ss) {
+    this.clearDoom(e); e.bar.clear();
+    this.enemies = this.enemies.filter((o) => o !== e);
+    e.rig.tintAll = 0xff9ad8; e.rig.restoreTint();
+    const m = { rig: e.rig, x: e.x, y: e.y, hp: e.hp, maxHp: e.maxHp, mult: ss.mult, cd: 0.4, minion: true, charm: { e, t: ss.dur, doomAfter: ss.doomAfter } };
+    this.minions.push(m);
+    this.ringFx(e.x, e.y, 0xff9ad8, 120);
+    this.floatText(e.x, e.y - 230, 'Обращён', '#ff9ad8', 22);
+  }
+  endCharm(m, died) {
+    this.minions = this.minions.filter((o) => o !== m);
+    const e = m.charm.e;
+    if (died) { e.hp = 0; e.rig.tintAll = null; e.x = m.x; e.y = m.y; this.killEnemy(e); return; }
+    e.x = m.x; e.y = m.y; e.hp = Math.min(e.maxHp, m.hp); e.rig.tintAll = null; e.rig.restoreTint();
+    this.enemies.push(e);
+    if (m.charm.doomAfter) this.setDoom(e, { time: 5, bossPct: 0.1 });
+  }
+  spawnDecoy(ss) {
+    const x = this.hero.x + this.hero.facing * 120, y = this.hy;
+    const k = this.heroKey ? this.heroKey() : `herosp_${H.s.cls}`;
+    const rig = this.textures.exists(k) ? new Puppet(this, x, y, k, 262, { facesLeft: false }) : new Rig(this, x, y, H.s.cls, 1.12);
+    rig.tintAll = 0xe8d0ff; rig.restoreTint(); rig.root?.setAlpha(0.6); rig.face(this.hero.facing);
+    const st = stats(), hp = st.maxHp * ss.hp;
+    const smoke = this.add.image(x, y - 60, 'fx_glow').setTint(0xd8c0ff).setBlendMode('ADD').setScale(2.2, 3.4).setAlpha(0.35).setDepth(y - 1);
+    const m = { rig, x, y, hp, maxHp: hp, mult: 0, cd: 99, minion: true, decoy: { t: ss.dur, boom: ss.boom, mult: ss.mult, smoke } };
+    this.minions.push(m);
+    this.ringFx(x, y, 0xd8c0ff, 110);
+  }
+  endDecoy(m) {
+    this.minions = this.minions.filter((o) => o !== m);
+    const D = m.decoy; D.smoke.destroy();
+    if (D.boom) { const r = this.roll(D.mult); this.explosion(m.x, m.y, 170, r.d, 0xd8c0ff); }
+    this.ringFx(m.x, m.y, 0xd8c0ff, 90, 0.6);
+    m.rig.die?.(); this.time.delayedCall(600, () => m.rig.destroy?.());
   }
 
   spawnMinion(ss) {
@@ -957,6 +1024,7 @@ export class GameScene extends Phaser.Scene {
 
     // навыки
     this.castLock -= dt;
+    if (this.foresee) { this.foresee.t -= dt; if (this.foresee.t <= 0 || this.foresee.n <= 0) this.foresee = null; }
     for (const id of Object.keys(this.cds)) this.cds[id] = Math.max(0, this.cds[id] - dt);
     if (!this.victoryShown && !this.area && H.s.bosses.includes(BIOMES.length - 1) && hero.x > bossX(BIOMES.length - 1) + 700) { this.victoryShown = true; bus.emit('victory'); }
     if (this.castLock <= 0 && !this.dashing && !(this.heroDown > 0)) {
@@ -1262,6 +1330,11 @@ export class GameScene extends Phaser.Scene {
     this.floatText(e.x + rnd(-20, 20), e.y - 200 * e.def.scale - 20, o.crit ? `${num(dmg)}!` : num(dmg), o.crit ? '#ffd23a' : '#fff4e0', o.crit ? 34 : o.quiet ? 18 : 24);
     if (!o.quiet) { this.sparks(e.x, e.y - 100 * e.def.scale, o.crit ? 0xffd23a : 0xffffff, e.y); sfx.hit(o.crit); }
     this.drawBar(e);
+    // нить судьбы: часть урона достаётся всем связанным
+    if (e.thread && !o.thread) {
+      const T = e.thread;
+      for (const x of this.enemies) if (x !== e && x.hp > 0 && x.thread?.id === T.id) this.hitEnemy(x, Math.max(1, Math.round(dmg * T.share)), { thread: true, quiet: true });
+    }
     if (e.hp <= 0) this.killEnemy(e);
   }
 
@@ -1269,6 +1342,11 @@ export class GameScene extends Phaser.Scene {
 
   hitHero(raw, from) {
     if (this.invuln > 0) return;
+    if (this.foresee?.n > 0 && this.foresee.t > 0) { // предвидение: удар мимо, напавший падает
+      this.foresee.n--; this.floatText(this.hero.x, this.hy - 250, 'Мимо!', '#fff0c0', 24);
+      if (from && from.hp > 0 && !from.net) this.topple(from, this.foresee.down);
+      return;
+    }
     const st = stats();
     let d = (raw * (1 - (from?.weak || 0))) * 100 / (100 + st.armor * 4);
     d *= 1 - Math.min(RES_CAP + 0.15, st.res + this.stk.mod('res'));
@@ -1298,6 +1376,8 @@ export class GameScene extends Phaser.Scene {
   }
 
   killEnemy(e) {
+    this.clearDoom(e); e.thread = null;
+    if (e.doomed) this.stk.add('doom');
     if (e.def.arena) { this.arena.win(); return; }
     e.rig.die(); e.bar.destroy(); sfx.kill();
     this.procEvent('kill', e); this.stk.add('kill');
@@ -1386,6 +1466,9 @@ export class GameScene extends Phaser.Scene {
         return d.t > 0;
       });
       if (e.hp <= 0) continue;
+      if (e.doom) { this.updateDoom(e, dt); if (e.hp <= 0) continue; }
+      if (e.thread && (e.thread.t -= dt) <= 0) e.thread = null;
+      if (e.weakT > 0 && (e.weakT -= dt) <= 0 && !e.vulnT) e.weak = 0;
       e.slowT = Math.max(0, e.slowT - dt); if (!e.slowT) e.slow = 0;
       if (e.vulnT > 0) { e.vulnT -= dt; if (e.vulnT <= 0) { e.vuln = 0; e.weak = 0; e.rig.tintAll = e.def.tint && !(e.rig instanceof Puppet) ? e.def.tint : null; e.rig.restoreTint(); } }
       e.cd -= dt;
@@ -1403,6 +1486,7 @@ export class GameScene extends Phaser.Scene {
       // цель — ближайший из героя и прислужников
       let tgt = { x: hero.x, y: this.hy, hero: true };
       for (const m of this.minions) if (ell(m, e.x, e.y) < ell(tgt, e.x, e.y)) tgt = m;
+      { const dc = this.minions.find((m) => m.decoy); if (dc) tgt = dc; } // иллюзия благовоний: все бьют образ
       const dx = tgt.x - e.x, dir = Math.sign(dx) || 1, ad = Math.abs(dx);
       e.rig.face(dir);
       let mx = 0, my = 0;
@@ -1489,11 +1573,21 @@ export class GameScene extends Phaser.Scene {
 
   hitMinion(m, dmg) {
     m.hp -= dmg; m.rig.flash(0xff4040);
-    if (m.hp <= 0) { m.rig.die(); this.minions = this.minions.filter((o) => o !== m); }
+    if (m.hp > 0) return;
+    if (m.charm) return this.endCharm(m, true);
+    if (m.decoy) return this.endDecoy(m);
+    m.rig.die(); this.minions = this.minions.filter((o) => o !== m);
   }
 
   updateMinions(dt) {
-    for (const m of this.minions) {
+    for (const m of [...this.minions]) {
+      if (m.decoy) {
+        m.decoy.t -= dt; m.decoy.smoke.setAlpha(0.25 + 0.12 * Math.sin(this.time.now / 300));
+        m.rig.update(dt, 0); m.rig.root?.setAlpha(0.45 + 0.15 * Math.sin(this.time.now / 250));
+        if (m.decoy.t <= 0) this.endDecoy(m);
+        continue;
+      }
+      if (m.charm) { m.charm.t -= dt; if (m.charm.t <= 0) { this.endCharm(m, false); continue; } }
       m.cd -= dt;
       const t = this.nearest(600, () => true, m);
       let mx = 0, my = 0;
