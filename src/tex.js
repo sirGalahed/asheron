@@ -973,7 +973,7 @@ export function fgTexture(scene, key, B, kind) {
         const hh = (230 + rnd() * 120), ww = src.width * hh / src.height;
         const x = slot * k + slot * (0.25 + rnd() * 0.5) - ww / 2;
         const flip = rnd() < 0.5;
-        c.save(); c.filter = 'blur(1.2px) brightness(0.42) saturate(0.75)';
+        c.save(); c.filter = setId === 'clouds' ? 'blur(1px) brightness(0.97)' : 'blur(1.2px) brightness(0.42) saturate(0.75)'; // облака переднего плана остаются белыми
         if (flip) { c.translate(x + ww, 0); c.scale(-1, 1); c.drawImage(src, 0, h - hh + 6, ww, hh); } else c.drawImage(src, x, h - hh + 6, ww, hh);
         c.restore();
       }

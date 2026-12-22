@@ -7,7 +7,7 @@ import { Obstacles } from './obstacles.js';
 import { Arena } from './arena.js';
 import { Sea, pierTextures } from './sea.js';
 import { Tide } from './tide.js';
-import { Sky } from './sky.js';
+import { Sky, cloudRoadTextures } from './sky.js';
 import { RARITY, makeItem, UNIQUES, rollRarity, EPOCH_BY_ID, SLOTS, setLootBiome, setLootDiff } from './items.js';
 import { buildTextures } from './tex.js';
 import { Rig, Puppet } from './rig.js';
@@ -208,11 +208,11 @@ export class GameScene extends Phaser.Scene {
   // Набор слоёв задника. kind: main — дорога края; up — гребень; down — ущелье; cave — пещера
   buildSet(i, kind) {
     const W = this.scale.width, layers = [];
-    const add = (key, y, h, f, oy = 1, d = 0, tint) => { const s = this.add.tileSprite(0, y, W, h, key).setOrigin(0, oy).setScrollFactor(0).setDepth(-100 + d); if (tint) s.setTint(tint); layers.push({ s, f }); return s; };
-    const bg = (dy = 0, tint, key = `bg_${i}`) => {
+    const add = (key, y, h, f, oy = 1, d = 0, tint) => { const s = this.add.tileSprite(0, y, W, h, key).setOrigin(0, oy).setScrollFactor(0).setDepth(-100 + d); if (tint) s.setTint(tint); s.layerKey = key; layers.push({ s, f, key }); return s; };
+    const bg = (dy = 0, tint, key = `bg_${i}`, hh = 0) => {
       if (this.textures.exists(key)) {
         const src = this.textures.get(key).getSourceImage();
-        const h = GROUND_TOP + 60, sc = h / src.height;
+        const h = hh || GROUND_TOP + 60, sc = h / src.height;
         const s = add(key, dy, h, 0.12, 0, 0, tint); s.tileScaleX = s.tileScaleY = sc;
         if (dy > 0) add(`sky_${i}`, 0, dy + 4, 0, 0, -0.5, tint).tileScaleY = (dy + 4) / 512;
       } else {
@@ -238,7 +238,14 @@ export class GameScene extends Phaser.Scene {
         const pl = add('pier_planks', GROUND_TOP - 6, VIEW_H - GROUND_TOP + 6, 1, 0, 8); pl.tileScaleY = (VIEW_H - GROUND_TOP + 6) / 256;
       } else { add(`nearg_${i}`, GROUND_TOP + 24, 160, 0.55, 1, 5); add(`lip_${i}`, GROUND_TOP + 6, 90, 0.55, 1, 7); ground(); }
     }
-    if (kind === 'main') { bg(); add(`nearg_${i}`, GROUND_TOP + 24, 160, 0.55, 1, 5); near(); add(`lip_${i}`, GROUND_TOP + 6, 90, 0.55, 1, 7); ground(); }
+    // облачная дорога: земля, кромка и передний край — из облаков
+    const cloudy = !!BIOMES[i]?.gaps;
+    if (cloudy) cloudRoadTextures(this);
+    if (kind === 'main' && cloudy && this.textures.exists('cloud_ground')) {
+      bg(0, undefined, `bg_${i}`, VIEW_H); near(); // задник во всю высоту: в провалах дороги видна земля далеко внизу
+      add('cloud_lip', GROUND_TOP + 18, 110, 1, 1, 7);
+      const gr = add('cloud_ground', GROUND_TOP - 6, VIEW_H - GROUND_TOP + 6, 1, 0, 8); gr.tileScaleY = (VIEW_H - GROUND_TOP + 6) / 256;
+    } else if (kind === 'main') { bg(); add(`nearg_${i}`, GROUND_TOP + 24, 160, 0.55, 1, 5); near(); add(`lip_${i}`, GROUND_TOP + 6, 90, 0.55, 1, 7); ground(); }
     if (kind === 'up') {
       bg(90, 0xf4f0ff); const m = add('mist', GROUND_TOP - 40, 140, 0.3, 1, 3); m.setAlpha(0.7);
       add(`nearg_${i}`, GROUND_TOP + 24, 200, 0.55, 1, 5, 0xe8e8f0); add(`lip_${i}`, GROUND_TOP + 6, 90, 0.55, 1, 7); ground(0xe8e4dc);
@@ -254,13 +261,14 @@ export class GameScene extends Phaser.Scene {
       // растровый фон подземелья уже со сводом — рисованный свод только для запасного фона
       if (!this.textures.exists(`dng_${i}`)) add('cave_top', 0, 150, 1.15, 0, 7.6);
     }
-    const fr = this.add.tileSprite(0, VIEW_H, W, 90, kind === 'cave' ? 'front_4' : `front_${i}`).setOrigin(0, 1).setScrollFactor(0).setDepth(5000).setAlpha(0.9);
+    const frKey = kind === 'cave' ? 'front_4' : BIOMES[i]?.gaps && this.textures.exists('cloud_front') ? 'cloud_front' : `front_${i}`;
+    const fr = this.add.tileSprite(0, VIEW_H, W, 90, kind === 'cave' ? 'front_4' : BIOMES[i]?.gaps && this.textures.exists('cloud_front') ? 'cloud_front' : `front_${i}`).setOrigin(0, 1).setScrollFactor(0).setDepth(5000).setAlpha(0.9);
     if (kind === 'cave') fr.setTint(0x403838);
-    layers.push({ s: fr, f: 1.3 });
+    layers.push({ s: fr, f: 1.3, key: frKey });
     // силуэты переднего плана: руины, телеги, лодки, мосты — по краю
     const fk = `fg_${i}_${kind || 'main'}`; fgTexture(this, fk, BIOMES[i], kind);
     const fg = this.add.tileSprite(0, VIEW_H + 18, W, FG_H, fk).setOrigin(0, 1).setScrollFactor(0).setDepth(5002).setAlpha(0.96);
-    layers.push({ s: fg, f: 1.55, fg: true });
+    layers.push({ s: fg, f: 1.55, fg: true, key: fk });
     layers.forEach((l) => l.s.setVisible(false));
     return { layers, dark };
   }
