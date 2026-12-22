@@ -94,16 +94,14 @@ export class Sky {
       const im = this.g.add.image(x, GROUND_TOP + 4, k % 2 ? 'cloud_a' : 'cloud_b').setDepth(LANE_TOP - 11).setOrigin(0.5, 0.7);
       if (this.g.textures.exists('cloud_a')) im.setScale(140 / im.width); p.imgs.push(im);
     }
-    // мост из облаков и воздуха: белая облачная тропа во всю ширину провала, под ней — светящийся воздух
-    const air = this.g.add.image((p.x0 + p.x1) / 2, p.by + 6, 'fx_glow').setTint(0xeaf4ff).setBlendMode('ADD').setAlpha(0.55)
-      .setDisplaySize(p.x1 - p.x0 + 160, BRIDGE_H * 1.6).setDepth(p.by - BRIDGE_H / 2 - 1);
-    p.imgs.push(air);
-    let k = 0;
-    for (let x = p.x0 - 60; x <= p.x1 + 60; x += 64, k++) {
-      const key = k % 2 ? 'cloud_a' : 'cloud_b';
-      const im = this.g.add.image(x, p.by + 26 + (k % 3) * 4, this.g.textures.exists(key) ? key : 'cloud_w').setOrigin(0.5, 1).setDepth(p.by - BRIDGE_H / 2);
-      im.setScale(150 / im.width * (0.9 + (k % 4) * 0.06)); if (k % 3 === 0) im.setFlipX(true);
-      p.imgs.push(im);
+    // стеклянный мост с перилами: дальние перила и настил — за героем, ближние перила — перед ним
+    const bw = p.x1 - p.x0 + 80, cx = (p.x0 + p.x1) / 2;
+    if (this.g.textures.exists('glass_bridge')) {
+      const back = this.g.add.image(cx, p.by - BRIDGE_H / 2 - 70, 'glass_bridge').setOrigin(0.5, 0).setDepth(p.by - BRIDGE_H / 2 - 1);
+      back.setDisplaySize(bw, back.height);
+      const front = this.g.add.image(cx, p.by + BRIDGE_H / 2 - 34, 'glass_rail').setOrigin(0.5, 0).setDepth(p.by + BRIDGE_H / 2 + 2);
+      front.setDisplaySize(bw, front.height);
+      p.imgs.push(back, front);
     }
   }
 
