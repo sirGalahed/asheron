@@ -71,7 +71,7 @@ export class GameScene extends Phaser.Scene {
 
   // ---- память: тяжёлые картинки держим только для текущего края ----
   dngUrl(i) { return CAMP > 1 ? `img/c${CAMP}/dng_${i}.jpg` : `img/dng_${i}.jpg`; }
-  biomeKeys(i) { const A = ART(); return [`bg_${i}`, `near_${i}`, `ravine_${i}`].filter((k) => A[k]).concat(`dng_${i}`); }
+  biomeKeys(i) { const A = ART(); return [`bg_${i}`, `vbg_${i}`, `near_${i}`, `ravine_${i}`].filter((k) => A[k]).concat(`dng_${i}`); }
   biomeReady(i) { return this.biomeKeys(i).every((k) => this.textures.exists(k) || this.dngBad?.[k]); }
   ensureBiome(i, cb) {
     if (this.biomeReady(i)) return cb();
@@ -205,11 +205,11 @@ export class GameScene extends Phaser.Scene {
   buildSet(i, kind) {
     const W = this.scale.width, layers = [];
     const add = (key, y, h, f, oy = 1, d = 0, tint) => { const s = this.add.tileSprite(0, y, W, h, key).setOrigin(0, oy).setScrollFactor(0).setDepth(-100 + d); if (tint) s.setTint(tint); layers.push({ s, f }); return s; };
-    const bg = (dy = 0, tint) => {
-      if (this.textures.exists(`bg_${i}`)) {
-        const src = this.textures.get(`bg_${i}`).getSourceImage();
+    const bg = (dy = 0, tint, key = `bg_${i}`) => {
+      if (this.textures.exists(key)) {
+        const src = this.textures.get(key).getSourceImage();
         const h = GROUND_TOP + 60, sc = h / src.height;
-        const s = add(`bg_${i}`, dy, h, 0.12, 0, 0, tint); s.tileScaleX = s.tileScaleY = sc;
+        const s = add(key, dy, h, 0.12, 0, 0, tint); s.tileScaleX = s.tileScaleY = sc;
         if (dy > 0) add(`sky_${i}`, 0, dy + 4, 0, 0, -0.5, tint).tileScaleY = (dy + 4) / 512;
       } else {
         const sky = add(`sky_${i}`, 0, VIEW_H, 0, 0, 0, tint); sky.tileScaleY = VIEW_H / 512;
@@ -225,6 +225,8 @@ export class GameScene extends Phaser.Scene {
     const ground = (tint) => { const gr = add(`ground_${i}`, GROUND_TOP - 6, VIEW_H - GROUND_TOP + 6, 1, 0, 8, tint); gr.tileScaleY = (VIEW_H - GROUND_TOP + 6) / 256; };
     let dark = false;
     if (kind === 'side') { bg(0, 0xe8e0d8); add(`nearg_${i}`, GROUND_TOP + 24, 160, 0.55, 1, 5, 0xd8d0c8); near(0xd8d4cc); add(`lip_${i}`, GROUND_TOP + 6, 90, 0.55, 1, 7); ground(0xd8d0c4); }
+    // деревня со своим задником (например, пристань над водой у подводного края)
+    if (kind === 'village') { bg(0, undefined, `vbg_${i}`); add(`nearg_${i}`, GROUND_TOP + 24, 160, 0.55, 1, 5); add(`lip_${i}`, GROUND_TOP + 6, 90, 0.55, 1, 7); ground(); }
     if (kind === 'main') { bg(); add(`nearg_${i}`, GROUND_TOP + 24, 160, 0.55, 1, 5); near(); add(`lip_${i}`, GROUND_TOP + 6, 90, 0.55, 1, 7); ground(); }
     if (kind === 'up') {
       bg(90, 0xf4f0ff); const m = add('mist', GROUND_TOP - 40, 140, 0.3, 1, 3); m.setAlpha(0.7);
@@ -251,7 +253,7 @@ export class GameScene extends Phaser.Scene {
     layers.forEach((l) => l.s.setVisible(false));
     return { layers, dark };
   }
-  setKeyAt(x) { const A = areaAt(x); return A ? `${A.bi}_${A.kind}` : String(biomeOf(x)); }
+  setKeyAt(x) { const A = areaAt(x); if (A) return `${A.bi}_${A.kind}`; const bi = biomeOf(x); return inVillage(x) && ART()[`vbg_${bi}`] ? `${bi}_village` : String(bi); }
   showSet(key, instant) {
     if (key === this.curKey) return;
     // фоны края ещё не в памяти — подгружаем и показываем, как только готовы
