@@ -789,6 +789,7 @@ export class GameScene extends Phaser.Scene {
     this.projectiles.forEach((p) => p.sp.destroy());
     if (this.flood) { this.flood.t = 0; this.updateFlood(0); }
     if (this.storm) { this.storm.t = 0; this.updateStorm(0); }
+    if (this.mount) { this.mount.t = 0; this.updateMount(0); }
     this.zones.forEach((z) => { z.g.destroy(); z.cloud?.destroy(); z.flames?.forEach((f) => f.destroy()); });
     this.corpses.forEach((c) => c.g?.destroy());
     this.enemies = []; this.projectiles = []; this.zones = []; this.minions = []; this.corpses = [];
@@ -887,6 +888,27 @@ export class GameScene extends Phaser.Scene {
     this.minions = this.minions.filter((o) => o !== m);
     this.ringFx(m.x, m.y, 0x7ad8ff, 60, 0.5);
     this.tweens.add({ targets: m.rig.root, alpha: 0, y: m.rig.root.y + 30, duration: 400, onComplete: () => m.rig.destroy?.() });
+  }
+  // морской конёк: русалка верхом, быстрее; с тараном сбивает врагов на пути
+  startMount(ss) {
+    const k = this.textures.exists('sum_seahorse') ? 'sum_seahorse' : 'mon_seahorse';
+    const img = this.add.image(this.hero.x, this.hy + 10, k).setOrigin(0.5, 1);
+    img.setScale(200 / img.height);
+    this.mount = { t: ss.dur, speed: ss.speed, ram: ss.ram, mult: ss.mult, img, hit: new Map() };
+    this.ringFx(this.hero.x, this.hy, 0x6ad8c8, 120);
+    this.floatText(this.hero.x, this.hy - 280, 'Морской конёк!', '#9ff0e0', 22);
+  }
+  updateMount(dt) {
+    const M = this.mount; if (!M) return;
+    M.t -= dt;
+    const f = this.hero.facing || 1, bob = Math.sin(this.time.now / 180) * 6;
+    M.img.setPosition(this.hero.x - f * 10, this.hy + 20 + bob).setFlipX(f > 0).setDepth(this.hy - 1).setScale(200 / M.img.height * depthScale(this.hy));
+    if (M.ram) for (const e of this.enemies) {
+      if (e.hp <= 0 || Math.abs(e.x - this.hero.x) > 90 || Math.abs(e.y - this.hy) > 50) continue;
+      const last = M.hit.get(e) || 0; if (this.time.now - last < 700) continue;
+      M.hit.set(e, this.time.now); this.hitEnemy(e, this.roll(M.mult).d, { knock: 40 * f });
+    }
+    if (M.t <= 0) { M.img.destroy(); this.hero.root.y = this.hy; this.mount = null; }
   }
   startFlood(ss) {
     const W = this.scale.width;
@@ -1056,7 +1078,7 @@ export class GameScene extends Phaser.Scene {
     let speed = 0;
     if (!this.dashing) {
       const len = Math.hypot(dx, dy) || 1;
-      const v = 270 * st.speed * (1 + this.stk.mod('speed')) * (this.obs.hang ? 0.6 : 1) * (this.tide?.inWater(this.hy) ? 0.65 : 1);
+      const v = 270 * st.speed * (1 + this.stk.mod('speed')) * (this.mount ? 1 + this.mount.speed : 1) * (this.obs.hang ? 0.6 : 1) * (this.tide?.inWater(this.hy) ? 0.65 : 1);
       let nx = hero.x + (dx / len) * v * dt;
       this.lastDy = dy;
       let ny = clampY(this.hy + (dy / len) * v * (CLIMB.on ? 1 : 0.65) * dt);
@@ -1084,7 +1106,7 @@ export class GameScene extends Phaser.Scene {
       // висит на верёвке над расщелиной: подтягивается вверх и движется только по горизонтали
       this.jumpY = Math.max(-82, this.jumpY - 700 * dt); this.jumpV = 0;
     } else if (this.jumpY < 0 || this.jumpV < 0) { this.jumpV += 2100 * dt; this.jumpY = Math.min(0, this.jumpY + this.jumpV * dt); if (this.jumpY === 0) this.jumpV = 0; }
-    hero.root.y = this.hy; hero.root.setDepth(this.hy); hero.root.setScale(depthScale(this.hy));
+    hero.root.y = this.hy - (this.mount ? 70 + Math.sin(this.time.now / 180) * 6 : 0); hero.root.setDepth(this.hy); hero.root.setScale(depthScale(this.hy));
     if (hero instanceof Puppet) hero.jumpY = this.jumpY; else hero.body.y = this.jumpY;
     hero.update(dt, speed);
     if (!this.arena?.on) { s.x = hero.x; s.y = this.hy; }
@@ -1123,7 +1145,7 @@ export class GameScene extends Phaser.Scene {
     this.updateProcs(dt, speed);
     this.updateEnemies(dt);
     this.updateMinions(dt);
-    this.updateFlood(dt); this.updateStorm(dt);
+    this.updateFlood(dt); this.updateStorm(dt); this.updateMount(dt);
     // нити судьбы между связанными врагами
     { const tg = (this.threadG ||= this.add.graphics().setDepth(4200)); tg.clear();
       const byId = {}; for (const e of this.enemies) if (e.hp > 0 && e.thread) (byId[e.thread.id] ||= []).push(e);

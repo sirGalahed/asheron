@@ -214,6 +214,12 @@ export function castSkill(g, id, ss, def) {
       return true;
     }
     // ---- Зовущая прилив ----
+    case 'mount': {
+      if (g.mount) return false;
+      hero.play('cast', 0.4); g.castLock = 0.2;
+      g.startMount(ss);
+      return true;
+    }
     case 'flood': {
       if (g.flood) return false;
       if (g.sea?.active() || (g.tide?.active() && g.tide.level > 0)) { if (!g.floodWarn || g.time.now - g.floodWarn > 4000) { g.floodWarn = g.time.now; bus.emit('toast', 'Вода и так высока — прилив не поднять'); } return false; }
