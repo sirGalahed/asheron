@@ -31,6 +31,7 @@ export function newHero(clsId) {
   const chest = makeItem(1, 0, 'chest', C); chest.armor = 6;
   const equip = { weapon: w, shield: null, helm: null, chest, gloves: null, boots: null };
   if (C.shield) equip.shield = makeItem(1, 0, 'shield', C);
+  if (C.noBoots) delete equip.boots;
   const st = { level: 1 };
   return {
     v: 2, treeV: 3, cls: clsId, level: 1, xp: 0, gold: 30,
@@ -146,7 +147,13 @@ export function pickAllowed(r, s = H.s) {
 }
 export function addToBag(it, s = H.s) { if (s.bag.length >= BAG_SIZE) return false; s.bag.push(it); return true; }
 
-export function canEquip(it, s = H.s) { return it.slot !== 'shield' || CLASSES[s.cls].shield; }
+export function canEquip(it, s = H.s) {
+  const C = CLASSES[s.cls];
+  if (it.slot === 'boots') return !C.noBoots;
+  if (it.slot === 'shield') return !!C.shield && (C.offhand === 'conch' ? it.kind === 'conch' : it.kind !== 'conch');
+  if (it.slot === 'weapon' && C.offhand === 'conch') return it.kind !== 'conch';
+  return true;
+}
 export function equip(it, s = H.s) {
   if (!canEquip(it, s)) return;
   const i = s.bag.indexOf(it);

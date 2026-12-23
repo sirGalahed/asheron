@@ -36,6 +36,10 @@ export const STYLE_NAMES = { armor: 'доспех', robe: 'мантия', harnes
 
 export const SLOTS = ['weapon', 'shield', 'helm', 'chest', 'gloves', 'boots'];
 export const SLOT_NAMES = { weapon: 'Оружие', shield: 'Щит', helm: 'Шлем', chest: 'Доспех', gloves: 'Перчатки', boots: 'Сапоги' };
+// слоты снаряжения класса: щит — если есть, сапоги — если не русалка
+export const classSlots = (cls) => SLOTS.filter((sl) => (sl !== 'shield' || cls.shield) && (sl !== 'boots' || !cls.noBoots));
+// подпись слота для класса: у русалки вместо щита — раковина
+export const slotName = (sl, cls) => (sl === 'shield' && cls?.offhand === 'conch' ? 'Раковина' : SLOT_NAMES[sl]);
 
 // Материал по грейду — названия
 const MAT = ['', 'Железн', 'Стальн', 'Обсидианов', ''];
@@ -212,7 +216,7 @@ export function makeItem(ilvl, rarity, slot, cls) {
 function makeItem0(ilvl, rarity, slot, cls) {
   if (rarity === undefined || rarity === null) rarity = rollRarity();
   if (rarity === 4) {
-    const ok = (u) => (!u.cls || u.cls === cls.id) && (!slot || u.slot === slot) && (u.slot !== 'shield' || cls.shield);
+    const ok = (u) => (!u.cls || u.cls === cls.id) && (!slot || u.slot === slot) && (u.slot !== 'shield' || (cls.shield && !cls.offhand)) && (u.slot !== 'boots' || !cls.noBoots);
     const land = UNIQUES.filter((u) => u.biome && u.biome === lootBiome && ok(u));
     const pool = UNIQUES.filter((u) => !u.biome && ok(u));
     // в каждом крае половина уникальных — вещи этого края
@@ -220,17 +224,23 @@ function makeItem0(ilvl, rarity, slot, cls) {
     if (from.length) return makeUnique(pick(from), ilvl, cls);
     rarity = 3;
   }
-  const slots = cls.shield ? ['weapon', 'shield', 'helm', 'chest', 'gloves', 'boots'] : ['weapon', 'helm', 'chest', 'gloves', 'boots'];
+  const slots = classSlots(cls);
   slot ||= pick(slots);
   const R = RARITY[rarity];
   const lv = 1 + (ilvl - 1) * 0.24;
   const it = { id: uid++, slot, rarity, ilvl, maxDur: R.dur, dur: R.dur, aff: {} };
   if (slot === 'weapon') {
-    it.kind = Math.random() < 0.85 ? pick(cls.weapons) : pick(Object.keys(WEAPONS));
+    it.kind = Math.random() < 0.85 ? pick(cls.weapons) : pick(Object.keys(WEAPONS).filter((k) => k !== 'conch'));
     const b = WEAPONS[it.kind];
     it.name = b.names[nameIdx(rarity)];
     it.min = Math.max(1, Math.round(b.dmg[0] * lv * R.mult * rnd(0.9, 1.1)));
     it.max = Math.max(it.min + 1, Math.round(b.dmg[1] * lv * R.mult * rnd(0.9, 1.1)));
+  } else if (slot === 'shield' && cls.offhand === 'conch') {
+    // раковина зовущей прилив: немного брони и сила призыва
+    it.kind = 'conch';
+    it.name = WEAPONS.conch.names[nameIdx(rarity)];
+    it.armor = Math.max(1, Math.round(2 * lv * R.mult * rnd(0.9, 1.1)));
+    it.aff.dmg = Math.round((6 + ilvl * 0.8) * (0.6 + rarity * 0.25));
   } else {
     it.kind = slot;
     const b = ARMOR[slot];

@@ -76,6 +76,8 @@ export class Climb {
     if (g.obs) { g.obs.off = false; g.obs.setShown(true); }
     (g.sets?.[g.curKey]?.layers || []).forEach((l) => l.s.setVisible(true).setAlpha(1));
     g.hero.x = toX; g.hy = Phaser.Math.Clamp(g.hy, 528, 690);
+    g.moveTarget = null; g.pendingNpc = null; // цель шага была в координатах подъёма
+    g.clearField?.();
     g.cameras.main.startFollow(g.hero.root, true, 0.12, 0);
     this.showHud(false);
   }

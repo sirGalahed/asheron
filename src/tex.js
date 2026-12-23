@@ -808,7 +808,7 @@ export function itemIcon(it) {
   const key = `${it.slot}_${it.kind}_${it.style || ''}_${it.rarity}`;
   if (iconCache[key]) return iconCache[key];
   // растровые значки (Gemini): по виду оружия, по стилю одежды или по ячейке
-  const rk = it.slot === 'weapon' ? it.kind : (it.style && it.style !== 'armor' && it.style !== 'helm' ? it.style : it.slot);
+  const rk = it.slot === 'weapon' || it.kind === 'conch' ? it.kind : (it.style && it.style !== 'armor' && it.style !== 'helm' ? it.style : it.slot);
   if (ART()[`it_${rk}`]) return (iconCache[key] = ART()[`it_${rk}`]);
   if (it.style && it.style !== 'armor' && it.style !== 'helm') { const si = styleIcon(it); if (si) return (iconCache[key] = si); }
   const art = ART()[`it_${it.slot === 'weapon' ? it.kind : it.slot}_${Math.min(4, it.rarity)}`];

@@ -9,7 +9,7 @@ import { Sea, pierTextures } from './sea.js';
 import { Tide } from './tide.js';
 import { Sky, cloudRoadTextures } from './sky.js';
 import { Climb } from './climb.js';
-import { RARITY, makeItem, UNIQUES, rollRarity, EPOCH_BY_ID, SLOTS, setLootBiome, setLootDiff } from './items.js';
+import { RARITY, makeItem, UNIQUES, rollRarity, EPOCH_BY_ID, SLOTS, classSlots, setLootBiome, setLootDiff } from './items.js';
 import { buildTextures } from './tex.js';
 import { Rig, Puppet } from './rig.js';
 import { castSkill } from './skills.js';
@@ -390,7 +390,7 @@ export class GameScene extends Phaser.Scene {
   }
   // облик героя по качеству экипировки: всё не ниже редкого — синий, уникального — жёлтый, эпохального — оранжевый
   heroTier() {
-    const C = CLASSES[H.s.cls], need = SLOTS.filter((sl) => sl !== 'shield' || C.shield);
+    const C = CLASSES[H.s.cls], need = classSlots(C);
     const minR = Math.min(...need.map((sl) => (H.s.equip[sl] ? H.s.equip[sl].rarity : -1)));
     return minR >= 5 ? 'orange' : minR >= 4 ? 'yellow' : minR >= 3 ? 'purple' : minR >= 2 ? 'blue' : '';
   }
@@ -769,6 +769,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   travel(vi) {
+    if (this.climb?.on) this.climb.leave(villageX(vi) + 2000); // смерть или камень на подъёме: обычная механика
     const x = villageX(vi) + 2000;
     this.clearField();
     this.hero.x = x; this.hy = LANE_TOP + 60; this.hero.root.y = this.hy;
@@ -786,6 +787,8 @@ export class GameScene extends Phaser.Scene {
     this.enemies.forEach((e) => { this.clearDoom(e); e.rig.destroy(); e.bar.destroy(); });
     this.minions.forEach((m) => { m.rig.destroy(); m.decoy?.smoke.destroy(); if (m.charm) m.charm.e.bar.destroy(); });
     this.projectiles.forEach((p) => p.sp.destroy());
+    if (this.flood) { this.flood.t = 0; this.updateFlood(0); }
+    if (this.storm) { this.storm.t = 0; this.updateStorm(0); }
     this.zones.forEach((z) => { z.g.destroy(); z.cloud?.destroy(); z.flames?.forEach((f) => f.destroy()); });
     this.corpses.forEach((c) => c.g?.destroy());
     this.enemies = []; this.projectiles = []; this.zones = []; this.minions = []; this.corpses = [];
@@ -859,6 +862,80 @@ export class GameScene extends Phaser.Scene {
     if (def.boss || def.champ) bus.emit('boss', e);
     if (def.boss) bossRoar(type, 1);
     return e;
+  }
+
+  // ---------- Зовущая прилив: морские призывы, прилив, шторм ----------
+  spawnSea(ss, i) {
+    const H0 = this.hero, near = this.nearest(ss.range);
+    const KEYS = { crab: ['mon_crab', 150, null, true], elemental: ['sum_elemental', 220, 0x8fd8ff, false], tentacle: ['sum_tentacle', 230, null, false], turtle: ['sum_turtle', 190, null, false] };
+    const [k0, h, tint, left] = KEYS[ss.sea];
+    const key = this.textures.exists(k0) ? k0 : ss.sea === 'elemental' ? 'mon_wisp' : ss.sea === 'tentacle' ? 'mon_moray' : 'mon_crab';
+    let x = H0.x + H0.facing * (80 + i * 60), y = clampY(this.hy + (i % 2 ? 40 : -40));
+    if (ss.sea === 'elemental') { x = H0.x - H0.facing * 120; y = clampY(this.hy - 30); }
+    if (ss.sea === 'turtle') { x = H0.x + H0.facing * 140; y = this.hy; }
+    if (ss.still && near) { x = near.x + (i - 1) * 110 + (Math.random() - 0.5) * 50; y = clampY(near.y + (i % 2 ? 50 : -30)); }
+    const rig = new Puppet(this, x, y, key, h, { facesLeft: key === k0 ? left : true });
+    if (tint && !this.textures.exists(k0)) { rig.tintAll = tint; rig.restoreTint(); }
+    rig.face(H0.facing);
+    const st = stats();
+    const m = { rig, x, y, hp: ss.hp + st.maxHp * 0.15, maxHp: ss.hp + st.maxHp * 0.15, mult: ss.mult, cd: 0.3, minion: true, sea: ss.sea, life: ss.life, ranged: ss.ranged, still: ss.still, taunt: ss.taunt, thorns: ss.thorns || 0, slow: ss.slow || 0 };
+    this.minions.push(m);
+    this.ringFx(x, y, 0x7ad8ff, 70, 0.6);
+    if (ss.still) { rig.root.setScale(0.2); this.tweens.add({ targets: rig.root, scale: depthScale(y), duration: 260, ease: 'Back.out' }); }
+  }
+  dismissSea(m) {
+    this.minions = this.minions.filter((o) => o !== m);
+    this.ringFx(m.x, m.y, 0x7ad8ff, 60, 0.5);
+    this.tweens.add({ targets: m.rig.root, alpha: 0, y: m.rig.root.y + 30, duration: 400, onComplete: () => m.rig.destroy?.() });
+  }
+  startFlood(ss) {
+    const W = this.scale.width;
+    const band = this.add.rectangle(0, 0, W, VIEW_H, 0x1a5a9a, 0.38).setOrigin(0, 0).setScrollFactor(0).setDepth(4400).setBlendMode('MULTIPLY');
+    const glow = this.add.rectangle(0, 0, W, VIEW_H, 0x3a9ae8, 0.16).setOrigin(0, 0).setScrollFactor(0).setDepth(4401);
+    const line = this.add.graphics().setScrollFactor(0).setDepth(4402);
+    const top = LANE_TOP - 30;
+    band.y = glow.y = VIEW_H; this.tweens.add({ targets: [band, glow], y: top, duration: 700, ease: 'Quad.out' });
+    this.flood = { t: ss.dur, top, mult: ss.mult, slow: ss.slow, band, glow, line, tick: 0 };
+    this.floatText(this.hero.x, this.hy - 270, 'Прилив!', '#8fd8ff', 26);
+  }
+  updateFlood(dt) {
+    const F = this.flood; if (!F) return;
+    F.t -= dt; F.tick -= dt;
+    const W = this.scale.width, y0 = F.band.y, ph = this.time.now / 400;
+    F.line.clear().lineStyle(4, 0xcff0ff, 0.7).beginPath();
+    for (let x = 0; x <= W; x += 24) { const yy = y0 + Math.sin(x / 70 + ph) * 5; x ? F.line.lineTo(x, yy) : F.line.moveTo(x, yy); }
+    F.line.strokePath();
+    const hit = F.tick <= 0; if (hit) F.tick = 0.5;
+    for (const e of this.enemies) {
+      if (e.hp <= 0 || e.def.swim || e.def.aquatic || e.rig.fly) continue;
+      e.slow = Math.max(e.slow || 0, F.slow); e.slowT = Math.max(e.slowT || 0, 0.3);
+      if (hit) { this.hitEnemy(e, Math.max(1, Math.round(this.roll(F.mult).d * 0.5)), { quiet: true }); if (Math.random() < 0.3) this.floatText(e.x, e.y - 200, 'буль', '#8fd8ff', 16); }
+    }
+    if (F.t <= 0) { this.tweens.add({ targets: [F.band, F.glow], y: VIEW_H, duration: 600, onComplete: () => { F.band.destroy(); F.glow.destroy(); F.line.destroy(); } }); this.flood = null; }
+  }
+  startStorm(ss) {
+    const W = this.scale.width;
+    const g = this.add.graphics().setScrollFactor(0).setDepth(4500);
+    const dark = this.add.rectangle(0, 0, W, VIEW_H, 0x203040, 0.25).setOrigin(0, 0).setScrollFactor(0).setDepth(4499);
+    this.storm = { t: ss.dur, range: ss.range, mult: ss.mult, push: ss.push, g, dark, tick: 0, drops: Array.from({ length: 140 }, () => [Math.random() * W, Math.random() * VIEW_H, 0.6 + Math.random() * 0.6]) };
+    this.floatText(this.hero.x, this.hy - 270, 'Шторм!', '#cfe4f4', 26);
+  }
+  updateStorm(dt) {
+    const S = this.storm; if (!S) return;
+    S.t -= dt; S.tick -= dt;
+    const W = this.scale.width, g = S.g; g.clear().lineStyle(2, 0xcfe4ff, 0.55);
+    for (const d of S.drops) { d[0] -= 520 * dt * d[2]; d[1] += 900 * dt * d[2]; if (d[1] > VIEW_H) { d[1] = -20; d[0] = Math.random() * (W + 200); } if (d[0] < -40) d[0] += W + 80; g.lineBetween(d[0], d[1], d[0] - 14, d[1] + 26); }
+    g.lineStyle(3, 0xffffff, 0.25);
+    for (let i = 0; i < 6; i++) { const yy = (this.time.now / 3 + i * 137) % VIEW_H; const xx = (W - (this.time.now / 1.2 + i * 311) % (W + 400)); g.lineBetween(xx, yy, xx + 160, yy - 6); }
+    const hit = S.tick <= 0; if (hit) S.tick = 0.5;
+    for (const e of this.enemies) {
+      if (e.hp <= 0) continue;
+      const dx = e.x - this.hero.x; if (Math.abs(dx) > S.range || Math.abs(e.y - this.hy) > 260) continue;
+      if (!e.def.boss) e.x += Math.sign(dx || 1) * S.push * dt;
+      if (e.rig.lean !== undefined) e.rig.lean = Math.sign(dx || 1) * 0.12;
+      if (hit) this.hitEnemy(e, Math.max(1, Math.round(this.roll(S.mult).d * 0.5)), { quiet: true });
+    }
+    if (S.t <= 0) { S.g.destroy(); S.dark.destroy(); for (const e of this.enemies) if (e.rig) e.rig.lean = 0; this.storm = null; }
   }
 
   // ---------- Оракул: рок, нить судьбы, обращение, иллюзия, падение ----------
@@ -1046,6 +1123,7 @@ export class GameScene extends Phaser.Scene {
     this.updateProcs(dt, speed);
     this.updateEnemies(dt);
     this.updateMinions(dt);
+    this.updateFlood(dt); this.updateStorm(dt);
     // нити судьбы между связанными врагами
     { const tg = (this.threadG ||= this.add.graphics().setDepth(4200)); tg.clear();
       const byId = {}; for (const e of this.enemies) if (e.hp > 0 && e.thread) (byId[e.thread.id] ||= []).push(e);
@@ -1493,7 +1571,7 @@ export class GameScene extends Phaser.Scene {
       // цель — ближайший из героя и прислужников
       let tgt = { x: hero.x, y: this.hy, hero: true };
       for (const m of this.minions) if (ell(m, e.x, e.y) < ell(tgt, e.x, e.y)) tgt = m;
-      { const dc = this.minions.find((m) => m.decoy); if (dc) tgt = dc; } // иллюзия благовоний: все бьют образ
+      { const dc = this.minions.find((m) => m.decoy) || this.minions.find((m) => m.taunt && Math.abs(m.x - e.x) < 700); if (dc) tgt = dc; } // иллюзия благовоний и черепаха: все бьют их
       const dx = tgt.x - e.x, dir = Math.sign(dx) || 1, ad = Math.abs(dx);
       e.rig.face(dir);
       let mx = 0, my = 0;
@@ -1508,7 +1586,7 @@ export class GameScene extends Phaser.Scene {
           e.leap = null; e.cd = e.def.atkCd * 1.6;
           this.ringFx(e.x, e.y, 0xd8c8a0, 120, 0.6);
           if (tgt.hero && Math.abs(hero.x - e.x) < 110 && Math.abs(this.hy - e.y) < 80 && this.jumpY > -80) { this.hitHero(e.dmg * 1.3, e); hero.x += dir * 40; }
-          else if (!tgt.hero && Math.abs(tgt.x - e.x) < 110) this.hitMinion(tgt, e.dmg * 1.3);
+          else if (!tgt.hero && Math.abs(tgt.x - e.x) < 110) this.hitMinion(tgt, e.dmg * 1.3, e);
         }
         continue;
       }
@@ -1541,7 +1619,7 @@ export class GameScene extends Phaser.Scene {
                 const kc = e.def.knock === true ? 0.25 : e.def.knock || 0;
                 if (kc && Math.random() < kc) this.knockDown(dir);
               }
-            } else this.hitMinion(tgt, e.dmg);
+            } else this.hitMinion(tgt, e.dmg, e);
             if (e.def.coward) e.flee = 0.9; // ударил — и наутёк
           }
         }
@@ -1578,11 +1656,13 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
-  hitMinion(m, dmg) {
+  hitMinion(m, dmg, from) {
     m.hp -= dmg; m.rig.flash(0xff4040);
+    if (m.thorns && from && from.hp > 0) this.hitEnemy(from, Math.max(1, Math.round(dmg * m.thorns)), { quiet: true });
     if (m.hp > 0) return;
     if (m.charm) return this.endCharm(m, true);
     if (m.decoy) return this.endDecoy(m);
+    if (m.sea) return this.dismissSea(m);
     m.rig.die(); this.minions = this.minions.filter((o) => o !== m);
   }
 
@@ -1595,16 +1675,37 @@ export class GameScene extends Phaser.Scene {
         continue;
       }
       if (m.charm) { m.charm.t -= dt; if (m.charm.t <= 0) { this.endCharm(m, false); continue; } }
+      if (m.sea) {
+        m.life -= dt; if (m.song && (m.song.t -= dt) <= 0) m.song = null;
+        if (m.life <= 0) { this.dismissSea(m); continue; }
+        if (m.life < 1.5) m.rig.root?.setAlpha(Math.max(0.2, m.life / 1.5));
+      }
       m.cd -= dt;
-      const t = this.nearest(600, () => true, m);
+      const t = this.nearest(m.ranged ? m.ranged + 100 : m.still ? 200 : 600, () => true, m);
+      const sb = m.song ? 1 + m.song.buff : 1;
       let mx = 0, my = 0;
+      if (m.still) { // щупальце: стоит на месте и хлещет всё рядом
+        if (t && m.cd <= 0) { m.cd = 1.1; m.rig.play('slash', 0.5); const dir = Math.sign(t.x - m.x) || 1; m.rig.face(dir);
+          this.time.delayedCall(200, () => { if (t.hp > 0) { this.hitEnemy(t, this.roll(m.mult * sb).d, { knock: 4 * dir }); if (m.slow) { t.slow = Math.max(t.slow || 0, m.slow); t.slowT = 1.5; } } }); }
+        m.rig.update(dt, 0); continue;
+      }
+      if (m.ranged && t) { // элементаль: держит дистанцию и бьёт струями
+        const dx = t.x - m.x, dir = Math.sign(dx) || 1; m.rig.face(dir);
+        const d = Math.abs(dx);
+        if (d < 260) mx = -120 * dir; else if (d > m.ranged) mx = 140 * dir;
+        if (Math.abs(t.y - m.y) > 20) my = Math.sign(t.y - m.y) * 70;
+        if (d <= m.ranged + 40 && m.cd <= 0) { m.cd = 1.3; m.rig.play('cast', 0.4); this.shoot({ tex: 'fx_bolt', tint: 0x7ad8ff, scale: 1.1 }, { mult: m.mult * sb, range: m.ranged + 120, speed: 760 }, m.x + dir * 30, m.y, t.x, t.y); }
+        m.x += mx * dt; m.y = clampY(m.y + my * dt);
+        m.rig.x = m.x; m.rig.y = m.y; m.rig.root.setDepth(m.y).setScale(depthScale(m.y)); m.rig.update(dt, Math.hypot(mx, my));
+        continue;
+      }
       if (t) {
         const dx = t.x - m.x, dir = Math.sign(dx) || 1; m.rig.face(dir);
         if (Math.abs(dx) > 90) mx = 140 * dir;
         if (Math.abs(t.y - m.y) > 10) my = Math.sign(t.y - m.y) * 90;
         if (Math.abs(dx) < 110 && Math.abs(t.y - m.y) < 60 && m.cd <= 0) {
           m.cd = 1.2; m.rig.play('slash', 0.5);
-          this.time.delayedCall(220, () => { if (t.hp > 0) this.hitEnemy(t, this.roll(m.mult).d, { knock: 8 * dir }); });
+          this.time.delayedCall(220, () => { if (t.hp > 0) this.hitEnemy(t, this.roll(m.mult * sb).d, { knock: 8 * dir }); });
         }
       } else {
         const dx = this.hero.x - this.hero.facing * 90 - m.x;
@@ -1811,6 +1912,7 @@ export class GameScene extends Phaser.Scene {
     s.gold = Math.floor(s.gold * 0.9);
     s.hp = st.maxHp; s.mana = st.maxMana;
     this.endGuard(); this.buff = null;
+    if (this.climb?.on) this.climb.leave(this.hero.x);
     this.hero.destroy();
     const vi = Math.max(...s.visited.filter((v) => v <= biomeOf(s.x)));
     this.makeHero(villageX(vi) + 1000, LANE_TOP + 60);

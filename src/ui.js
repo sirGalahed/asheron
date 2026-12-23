@@ -1,7 +1,7 @@
 import { CLASS_BUFF } from './buffs.js';
 // DOM-интерфейс в духе Diablo.
 import { CLASSES, CLASS_IDS, MAX_RANK, MAX_EXT } from './classes.js';
-import { RARITY, SLOTS, SLOT_NAMES, AFFIX, UNIQUE_BY_ID, EPOCH_BY_ID, STYLES, STYLE_NAMES, itemPower } from './items.js';
+import { RARITY, SLOTS, SLOT_NAMES, slotName, classSlots, AFFIX, UNIQUE_BY_ID, EPOCH_BY_ID, STYLES, STYLE_NAMES, itemPower } from './items.js';
 import { BIOMES, SECRETS, diffName, DIFFS, MAX_DIFF, CAMP, VICTORY_TEXT, CAMPAIGNS } from './world.js';
 import { LOCKED, unlock, rewardOf } from './unlocks.js';
 import { LORE } from './menu.js';
@@ -153,7 +153,7 @@ function openCharacter() {
   const avg = ((st.min + st.max) / 2) * st.dmgMul;
   const row = (k, v) => `<div><span>${esc(k)}</span><b>${v}</b></div>`;
   const sec = (h, rows) => `<section><h4>${esc(h)}</h4>${rows.join('')}</section>`;
-  const eq = SLOTS.filter((sl) => s.equip[sl]).map((sl) => { const it = s.equip[sl]; return `<div><span>${esc(SLOT_NAMES[sl])}</span><b style="color:${RARITY[it.rarity].color}">${esc(it.name)}</b></div>`; });
+  const eq = SLOTS.filter((sl) => s.equip[sl]).map((sl) => { const it = s.equip[sl]; return `<div><span>${esc(slotName(sl, CLASSES[H.s.cls]))}</span><b style="color:${RARITY[it.rarity].color}">${esc(it.name)}</b></div>`; });
   const learned = learnedSkills().map((id) => `${esc(CLASSES[s.cls].skills[id].name)} ${s.skills[id].r}`).join(', ') || '—';
   const camp = s.camp || 1, bosses = (s.bosses || []).length;
   open('char', `
@@ -361,7 +361,7 @@ const landName = (id) => LAND_NAMES[id] || id;
 function itemCard(it, actions = '') {
   const R = RARITY[it.rarity], broken = it.dur <= 0;
   return `<div class="card r${it.rarity}">
-    <div class="ct"><img src="${itemIcon(it)}" alt=""><div><b style="color:${R.color}">${esc(it.name)}</b><span>${R.name} · ${it.style ? STYLE_NAMES[it.style] : SLOT_NAMES[it.slot]} · ур. ${it.ilvl}${it.df ? ` · <i class="idf">${esc(diffName(it.df))}</i>` : ''}</span></div></div>
+    <div class="ct"><img src="${itemIcon(it)}" alt=""><div><b style="color:${R.color}">${esc(it.name)}</b><span>${R.name} · ${it.style ? STYLE_NAMES[it.style] : slotName(it.slot, CLASSES[H.s.cls])} · ур. ${it.ilvl}${it.df ? ` · <i class="idf">${esc(diffName(it.df))}</i>` : ''}</span></div></div>
     <p>${it.slot === 'weapon' ? `Урон: <b>${num(it.min)}–${num(it.max)}</b>` : `Броня: <b>${num(it.armor)}</b>`}</p>
     ${affixLines(it)}
     <p class="${broken ? 'bad' : 'dim'}">Прочность: ${it.dur} / ${it.maxDur}${broken ? ' — сломан, не действует' : ''}</p>
@@ -388,12 +388,12 @@ export function openInventory() {
   const s = H.s, st = stats();
   const droppable = s.bag.filter((it) => !pickOn(it.rarity)); // снятые фильтры: выбросить и не подбирать
   const hasShield = CLASSES[s.cls].shield;
-  const slot = (sl) => `<div class="eq e-${sl}"><label>${SLOT_NAMES[sl]}</label>${s.equip[sl] ? cell(s.equip[sl], `data-eq="${sl}"`) : '<div class="cell empty"></div>'}</div>`;
+  const slot = (sl) => `<div class="eq e-${sl}"><label>${slotName(sl, CLASSES[H.s.cls])}</label>${s.equip[sl] ? cell(s.equip[sl], `data-eq="${sl}"`) : '<div class="cell empty"></div>'}</div>`;
   const html = `
     <header><h2>Снаряжение</h2><span class="pts">${s.gold} зол.</span><button data-close class="x" aria-label="Закрыть">✕</button></header>
     <div class="inv3">
       <div class="doll2">
-        ${slot('helm')}${slot('weapon')}${slot('chest')}${slot('gloves')}${hasShield ? slot('shield') : '<div class="eq e-shield"></div>'}${slot('boots')}
+        ${slot('helm')}${slot('weapon')}${slot('chest')}${slot('gloves')}${hasShield ? slot('shield') : '<div class="eq e-shield"></div>'}${CLASSES[s.cls].noBoots ? '<div class="eq e-boots"></div>' : slot('boots')}
         <div class="fig">${invPortrait ? `<img src="${invPortrait}" alt="Герой">` : ''}</div>
         <div class="st2">
           <span>❤ <b>${st.maxHp}</b></span><span>✦ <b>${st.maxMana}</b></span><span>⚔ <b>${num(st.min)}–${num(st.max)}</b></span><span>⛨ <b>${num(st.armor)}</b></span><span>Сопр. <b>${Math.round(st.res * 100)}%</b></span><span>Крит <b>${Math.round(st.crit * 100)}%</b></span>${st.dmgMul > 1 ? `<span>Урон <b>+${Math.round((st.dmgMul - 1) * 100)}%</b></span>` : ''}${st.cdr ? `<span>Перезар. <b>−${Math.round(st.cdr * 100)}%</b></span>` : ''}
@@ -466,7 +466,7 @@ export function openShop() {
   const sellSum = sellable.reduce((a, it) => a + sellPrice(it), 0);
   const body = shopTab === 'buy' ? `
       <div class="shoplist">${s.shop.map((it, i) => `
-        <button class="srow r${it.rarity} ${selected?.it === it ? 'on' : ''}" data-shop="${i}"><img src="${itemIcon(it)}" alt=""><span><b style="color:${RARITY[it.rarity].color}">${esc(it.name)}</b><small>${SLOT_NAMES[it.slot]} · ${it.slot === 'weapon' ? `урон ${num(it.min)}–${num(it.max)}` : `броня ${num(it.armor)}`}${Object.keys(it.aff || {}).length ? ' · ★' : ''}</small></span><em class="${s.gold >= it.price ? '' : 'bad'}">${it.price} зол.</em></button>`).join('') || '<p class="hint">Всё распродано. Загляните после следующего похода.</p>'}</div>
+        <button class="srow r${it.rarity} ${selected?.it === it ? 'on' : ''}" data-shop="${i}"><img src="${itemIcon(it)}" alt=""><span><b style="color:${RARITY[it.rarity].color}">${esc(it.name)}</b><small>${slotName(it.slot, CLASSES[H.s.cls])} · ${it.slot === 'weapon' ? `урон ${num(it.min)}–${num(it.max)}` : `броня ${num(it.armor)}`}${Object.keys(it.aff || {}).length ? ' · ★' : ''}</small></span><em class="${s.gold >= it.price ? '' : 'bad'}">${it.price} зол.</em></button>`).join('') || '<p class="hint">Всё распродано. Загляните после следующего похода.</p>'}</div>
       <div class="pots">${pot('hp', 'Зелье лечения')}${pot('mana', 'Зелье маны')}</div>`
     : `
       <div class="sellbar">
@@ -475,7 +475,7 @@ export function openShop() {
         <button id="sellall" ${sellable.length ? '' : 'disabled'}>Продать всё · ${sellable.length} шт. · ${sellSum} зол.</button>
       </div>
       <div class="shoplist">${s.bag.map((it, i) => `
-        <div class="srow r${it.rarity} ${selected?.it === it ? 'on' : ''}"><button class="sinfo" data-bag="${i}"><img src="${itemIcon(it)}" alt=""><span><b style="color:${RARITY[it.rarity].color}">${esc(it.name)}</b><small>${SLOT_NAMES[it.slot]} · ${it.slot === 'weapon' ? `урон ${num(it.min)}–${num(it.max)}` : `броня ${num(it.armor)}`}${it.dur <= 0 ? ' · сломан' : ''}</small></span></button><button class="sell" data-sell="${i}">Продать · ${sellPrice(it)}</button></div>`).join('') || '<p class="hint">Сумка пуста.</p>'}</div>`;
+        <div class="srow r${it.rarity} ${selected?.it === it ? 'on' : ''}"><button class="sinfo" data-bag="${i}"><img src="${itemIcon(it)}" alt=""><span><b style="color:${RARITY[it.rarity].color}">${esc(it.name)}</b><small>${slotName(it.slot, CLASSES[H.s.cls])} · ${it.slot === 'weapon' ? `урон ${num(it.min)}–${num(it.max)}` : `броня ${num(it.armor)}`}${it.dur <= 0 ? ' · сломан' : ''}</small></span></button><button class="sell" data-sell="${i}">Продать · ${sellPrice(it)}</button></div>`).join('') || '<p class="hint">Сумка пуста.</p>'}</div>`;
   const html = `
     <header><h2>${esc(name)}</h2><span class="pts">${s.gold} зол.</span><button data-close class="x" aria-label="Закрыть">✕</button></header>
     <div class="tabs"><button class="${shopTab === 'buy' ? 'on' : ''}" data-tab="buy">Купить</button><button class="${shopTab === 'sell' ? 'on' : ''}" data-tab="sell">Продать <small>${s.bag.length}</small></button></div>

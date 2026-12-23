@@ -1,7 +1,7 @@
 // Архетипы навыков. Каждый каст получает сцену g, id навыка, параметры ss и описание def.
 // Возвращает true, если навык сработал.
 import Phaser from 'phaser';
-import { H, stats, rnd, pick } from './state.js';
+import { H, stats, rnd, pick, bus } from './state.js';
 
 const ell = (a, x, y) => Math.hypot(a.x - x, (a.y - y) * 2.2);
 const col = (hex) => Phaser.Display.Color.HexStringToColor(hex).color;
@@ -189,6 +189,13 @@ export function castSkill(g, id, ss, def) {
       return true;
     }
     case 'summon': {
+      if (ss.sea) { // морские призывы русалки: у каждого вида свой предел
+        const have = g.minions.filter((m) => m.sea === ss.sea).length;
+        if (have >= ss.max || !g.nearest(ss.range)) return false;
+        hero.play('cast', 0.5); g.castLock = 0.35;
+        for (let i = 0; i < Math.min(ss.count, ss.max - have); i++) g.spawnSea(ss, i);
+        return true;
+      }
       if (g.minions.length >= ss.max || !g.nearest(ss.range)) return false;
       hero.play('cast', 0.5); g.castLock = 0.35;
       g.spawnMinion(ss);
@@ -204,6 +211,30 @@ export function castSkill(g, id, ss, def) {
       if (!used.length) return false;
       hero.play('cast', 0.4); g.castLock = 0.3;
       used.forEach((c, i) => g.time.delayedCall(120 + i * 150, () => g.explodeCorpse(c, ss)));
+      return true;
+    }
+    // ---- Зовущая прилив ----
+    case 'flood': {
+      if (g.flood) return false;
+      if (g.sea?.active() || (g.tide?.active() && g.tide.level > 0)) { if (!g.floodWarn || g.time.now - g.floodWarn > 4000) { g.floodWarn = g.time.now; bus.emit('toast', 'Вода и так высока — прилив не поднять'); } return false; }
+      if (!g.nearest(ss.range)) return false;
+      hero.play('cast', 0.6); g.castLock = 0.4;
+      g.startFlood(ss);
+      return true;
+    }
+    case 'storm': {
+      if (g.storm || !g.nearest(ss.range)) return false;
+      hero.play('cast', 0.6); g.castLock = 0.4;
+      g.startStorm(ss);
+      return true;
+    }
+    case 'song': {
+      const mine = g.minions.filter((m) => m.sea);
+      if (!mine.length) return false;
+      hero.play('cast', 0.6); g.castLock = 0.4;
+      for (const m of mine) { m.hp = Math.min(m.maxHp, m.hp + m.maxHp * ss.heal); m.life += ss.extend; m.song = { t: ss.dur, buff: ss.buff }; g.ringFx(m.x, m.y, 0xe8f4ff, 80, 0.6); }
+      g.ringFx(hero.x, g.hy, C, 220);
+      g.floatText(hero.x, g.hy - 270, 'Песнь прилива', '#e8f4ff', 22);
       return true;
     }
     // ---- Оракул ----
