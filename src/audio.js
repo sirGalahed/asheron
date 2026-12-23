@@ -38,7 +38,7 @@ export function playFx(g, i, vol = 1) {
   const k = `${g}_${i ? ((i - 1) % n) + 1 : 1 + Math.floor(Math.random() * n)}`, buf = SF.buf[k];
   if (!buf) return false;
   const src = ctx.createBufferSource(), gn = ctx.createGain();
-  src.buffer = buf; gn.gain.value = vol * 1.6; src.connect(gn); gn.connect(sfxBus); src.start();
+  src.buffer = buf; src.playbackRate.value = 0.95 + Math.random() * 0.1; gn.gain.value = vol * 1.6; src.connect(gn); gn.connect(sfxBus); src.start();
   return true;
 }
 export function toggleSound() {
@@ -49,7 +49,7 @@ export function toggleSound() {
 }
 export const soundOn = () => enabled;
 // Голос героя без слов: боль — при потере 20% здоровья за 2 с (не чаще раза в 8 с), радость — крит или эпическая вещь (не чаще раза в 15 с)
-const FEMALE = { amazon: 1, sorceress: 1 };
+const FEMALE = { amazon: 1, sorceress: 1, oracle: 1, tidecaller: 1 };
 const VO = { pain: -99, joy: -99 };
 export function heroVoice(kind, cls) {
   if (!ctx || !enabled) return;
@@ -57,7 +57,7 @@ export function heroVoice(kind, cls) {
   if (t - VO[kind] < gap) return;
   if (playFx(`${kind}_${FEMALE[cls] ? 'f' : 'm'}`, 0, 0.9)) VO[kind] = t;
 }
-export function bossRoar(boss, v) { if (ok('roar', 2.5)) playFx(`roar_${boss}`, v, 1); }
+export function bossRoar(boss, v) { if (ok('roar', 2.5)) playFx("roar", v, 1); }
 // музыка включается и выключается отдельно от звуков
 export function toggleMusic() {
   musicOn = !musicOn;
@@ -134,6 +134,8 @@ const ELEMENT = {
   light: 'holy', might: 'holy', sanct: 'holy', hammer: 'holy', cry: 'holy', skin: 'holy', eshield: 'holy', evade: 'holy', inner: 'holy',
   weaken: 'shadow', drain: 'shadow', skel: 'shadow', prison: 'shadow', armor: 'shadow', corpse: 'shadow', spear: 'shadow',
   cloud: 'poison',
+  bell: 'holy', doom: 'shadow', prophecy: 'shadow', thread: 'holy', charm: 'shadow', incense: 'holy', foresee: 'holy', still: 'holy', mark: 'holy', trance: 'holy',
+  spray: 'cold', crabs: 'cold', elemental: 'cold', tentacles: 'cold', seahorse: 'cold', flood: 'cold', storm: 'lightning', song: 'holy',
 };
 // у каждого умения свой записанный звук: [группа, вариант]
 const SKILL_FX = {
@@ -148,6 +150,12 @@ const SKILL_FX = {
   cry: ['warcry', 1], frenzy: ['warcry', 1],
   skin: ['shield', 1], evade: ['shield', 2], inner: ['shield', 2], eshield: ['shield', 3],
   leap: ['dash', 1], blink: ['dash', 2],
+  // оракул
+  bell: ['bell', 1], doom: ['bell', 1], prophecy: ['bell', 1], thread: ['holy', 2], charm: ['holy', 4], incense: ['holy', 1], foresee: ['shield', 2], still: ['holy', 3],
+  // дервиш
+  reap: ['melee', 1], spin: ['melee', 2], flurry: ['melee', 3], dash: ['sand', 1], double: ['sand', 1], simoom: ['sand', 1], mark: ['holy', 1], trance: ['shield', 1],
+  // зовущая прилив
+  spray: ['water', 1], crabs: ['water', 2], elemental: ['water', 1], tentacles: ['water', 2], seahorse: ['water', 1], flood: ['water', 2], storm: ['lightning', 3], song: ['holy', 2],
 };
 export function castSound(id, def) {
   const f = SKILL_FX[id];
