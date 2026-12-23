@@ -133,6 +133,18 @@ export const canRank = (id, s = H.s) => s.points > 0 && s.skills[id].r > 0 && s.
 // Свойства навыка качаются рангами (до 3), а на 3/3 открывается выбор одного из двух перков.
 export const canExt = (id, i, s = H.s) => s.points > 0 && s.skills[id].r > 0 && s.skills[id].e[i] < MAX_EXT;
 export const canPerk = (id, i, s = H.s) => s.points > 0 && s.skills[id].e[i] >= MAX_EXT && ![0, 1].includes((s.skills[id].p || [])[i]);
+// навыки класса могли смениться (черепаха → морской конёк): убранные возвращаются очками, новые добавляются
+export function syncSkills(s) {
+  const C = CLASSES[s.cls]; if (!C) return;
+  for (const id of Object.keys(s.skills)) {
+    if (C.skills[id]) continue;
+    const k = s.skills[id];
+    if (k.r > 0) s.points += k.r + k.e.reduce((a, b) => a + b, 0) + (k.p || []).filter((x) => x === 0 || x === 1).length;
+    delete s.skills[id];
+  }
+  for (const id of Object.keys(C.skills)) if (!s.skills[id]) s.skills[id] = { r: 0, e: [0, 0, 0], p: [null, null, null] };
+  s.bar = (s.bar || []).map((id) => (id && C.skills[id] && s.skills[id].r > 0 ? id : null));
+}
 export function migrateTree(s) {
   if (s.treeV === 3) return;
   // v2 (дерево перков) и раньше: вложенное в свойства возвращается очками
@@ -225,6 +237,7 @@ export function loadChar(id) {
   if (!d?.s || d.s.v !== 2) return null;
   setUid((d.uid || 1000) + 1);
   migrateTree(d.s);
+  syncSkills(d.s);
   return d.s;
 }
 export function deleteChar(id) {
