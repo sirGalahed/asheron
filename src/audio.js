@@ -220,7 +220,7 @@ function playFile(name) {
 const BATTLE_TAIL = 4;
 export function setMusic({ biome, village, battle, cls, menu }) {
   if (!ctx) return;
-  if (menu) { playFile('menu'); return; }
+  if (menu) { playFile(FM.list?.includes('menu') ? 'menu' : 'edge'); return; } // своей темы меню пока нет — звучит «Край мира»
   const now = ctx.currentTime;
   if (battle) M.lastFight = now;
   let want = M.fileBattle || false;
