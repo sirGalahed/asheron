@@ -9,7 +9,7 @@ import { randomName, cleanName } from './names.js';
 import { perksFor } from './perks.js';
 import { NET, sendChat, player, savePlayer, arenaSend } from './net.js';
 import { localBoard } from './arena.js';
-import { pickAllowed, num, H, bus, stats, learnedSkills, skillIds, skillDefOf, canRank, canExt, canPerk, respec, respecRefund, spentPoints, equip, unequip, repairCost, refreshShop, save, BAG_SIZE, sellPrice, canEquip, xpNeed } from './state.js';
+import { pickAllowed, num, H, bus, stats, learnedSkills, skillIds, skillDefOf, canRank, canExt, canPerk, respec, respecRefund, spentPoints, equip, unequip, repairCost, refreshShop, save, BAG_SIZE, sellPrice, canEquip, cantWhy, xpNeed } from './state.js';
 import { itemIcon, skillIcon, ART } from './tex.js';
 import { G } from './game.js';
 import { toggleSound, soundOn, toggleMusic, musicOnNow, sfx } from './audio.js';
@@ -365,7 +365,7 @@ function itemCard(it, actions = '') {
     <p>${it.slot === 'weapon' ? `Урон: <b>${num(it.min)}–${num(it.max)}</b>` : `Броня: <b>${num(it.armor)}</b>`}</p>
     ${affixLines(it)}
     <p class="${broken ? 'bad' : 'dim'}">Прочность: ${it.dur} / ${it.maxDur}${broken ? ' — сломан, не действует' : ''}</p>
-    ${!canEquip(it) ? `<p class="bad">${CLASSES[H.s.cls].name} не носит щит</p>` : cmp(it)}
+    ${!canEquip(it) ? `<p class="bad">${cantWhy(it)}</p>` : cmp(it)}
     <div class="acts">${actions}</div></div>`;
 }
 function cmp(it) {
@@ -417,7 +417,7 @@ export function openInventory() {
     // двойное нажатие: из сумки — надеть, надетое — снять
     if (lastTap && lastTap.it === sel.it && now - lastTap.t < 380) {
       lastTap = null; selected = null;
-      if (sel.where === 'bag') { if (canEquip(sel.it)) { equip(sel.it); sfx.item?.(1); } else toast(`${CLASSES[s.cls].name} не носит щит`); }
+      if (sel.where === 'bag') { if (canEquip(sel.it)) { equip(sel.it); sfx.item?.(1); } else toast(cantWhy(sel.it)); }
       else unequip(sel.it.slot);
       return openInventory();
     }

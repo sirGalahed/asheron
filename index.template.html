@@ -438,8 +438,8 @@ body.portrait .lvlb{top:-30px;left:auto;right:6px;transform:none}
 .doll2 .eq label{font-size:11px;color:#a89878;line-height:1.1}
 .doll2 .eq .cell{width:58px;height:58px}
 .e-helm{grid-area:helm}.e-weapon{grid-area:weapon}.e-chest{grid-area:chest}.e-shield{grid-area:shield}.e-gloves{grid-area:gloves}.e-boots{grid-area:boots}
-.fig{grid-area:fig;display:grid;place-items:end center;min-height:220px;background:radial-gradient(50% 30% at 50% 92%,#c9a04022,transparent 70%)}
-.fig img{width:100%;max-width:190px;height:auto;filter:drop-shadow(0 4px 8px #000)}
+.fig{grid-area:fig;position:relative;min-height:230px;background:radial-gradient(50% 30% at 50% 92%,#c9a04022,transparent 70%)}
+.fig img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;object-position:50% 100%;filter:drop-shadow(0 4px 8px #000)}
 .st2{grid-area:st;display:flex;flex-wrap:wrap;gap:3px 12px;font-size:13px;color:#c8b898;padding-top:4px;border-top:1px solid #3a2a18;align-content:start}
 .st2 b{color:#f0d28a}
 .st2 .pages{flex-basis:100%;color:#a89878}
@@ -456,7 +456,7 @@ body.portrait .lvlb{top:-30px;left:auto;right:6px;transform:none}
   #modal.invm .inv3{grid-template-columns:1fr;grid-template-rows:auto minmax(0,1fr) 168px;grid-template-areas:"doll" "bag" "info"}
   .doll2{grid-template-columns:54px minmax(0,1fr) 54px;overflow:visible}
   .doll2 .eq .cell{width:50px;height:50px}
-  .fig{min-height:150px}.fig img{max-width:120px}
+  .fig{min-height:150px}
   .st2{font-size:12px}.st2 .pages{display:none}
   #modal.invm #detail .card{display:block;padding:6px 10px}
   #modal.invm #detail .card .ct img{width:40px}
@@ -464,7 +464,7 @@ body.portrait .lvlb{top:-30px;left:auto;right:6px;transform:none}
   #modal.invm #detail .card .acts{flex-direction:row;margin-top:6px}
   .doll2{grid-template-rows:repeat(3,auto) auto;gap:3px 6px;padding:6px}
   .doll2 .eq label{display:none}
-  .fig{min-height:0}.fig img{max-width:96px}
+  .fig{min-height:0}
 }
 
 /* ---- v0.6: панель из чёрного мрамора, бутыли с пузырьками, объёмные кнопки ---- */

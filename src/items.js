@@ -213,6 +213,16 @@ export function makeItem(ilvl, rarity, slot, cls) {
   }
   return it;
 }
+// раковина ранней версии русалки лежала в слоте оружия — переводим в слот раковины
+export function fixConch(it) {
+  if (!it || it.kind !== 'conch' || it.slot === 'shield') return it;
+  const lv = 1 + (it.ilvl - 1) * 0.24;
+  it.slot = 'shield'; it.aff ||= {};
+  it.armor = Math.max(1, Math.round(2 * lv * RARITY[it.rarity].mult * (it.df ? DIFF_POWER(it.df) : 1)));
+  it.aff.dmg = Math.max(it.aff.dmg || 0, Math.round((6 + it.ilvl * 0.8) * (0.6 + it.rarity * 0.25)));
+  delete it.min; delete it.max;
+  return it;
+}
 function makeItem0(ilvl, rarity, slot, cls) {
   if (rarity === undefined || rarity === null) rarity = rollRarity();
   if (rarity === 4) {

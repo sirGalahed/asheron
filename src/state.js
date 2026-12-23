@@ -2,7 +2,7 @@ import { CLASS_BUFF, RES_CAP } from './buffs.js';
 import { applyPerks } from './perks.js';
 // Состояние героя, сохранение, характеристики.
 import { CLASSES, MAX_RANK, MAX_EXT } from './classes.js';
-import { SLOTS, makeItem, UNIQUE_BY_ID, setUid, getUid, itemPower, setLootDiff } from './items.js';
+import { SLOTS, makeItem, fixConch, UNIQUE_BY_ID, setUid, getUid, itemPower, setLootDiff } from './items.js';
 import { villageX } from './world.js';
 
 const SAVE_KEY = 'asheron-save-v2';
@@ -159,6 +159,26 @@ export function pickAllowed(r, s = H.s) {
 }
 export function addToBag(it, s = H.s) { if (s.bag.length >= BAG_SIZE) return false; s.bag.push(it); return true; }
 
+// вещи старых сохранений: раковины — в свой слот; надетое не по классу снимается в сумку
+export function syncGear(s) {
+  s.bag.forEach(fixConch); (s.shop || []).forEach(fixConch);
+  for (const sl of Object.keys(s.equip)) {
+    const it = s.equip[sl]; if (!it) continue;
+    fixConch(it);
+    if (it.slot === sl && canEquip(it, s)) continue;
+    s.equip[sl] = null;
+    if (it.slot !== sl && !s.equip[it.slot] && canEquip(it, s)) s.equip[it.slot] = it;
+    else s.bag.push(it); // не теряем вещь, даже если сумка полна
+  }
+  if (!s.equip.weapon && !s.bag.some((it) => it.slot === 'weapon')) { const w = makeItem(s.level, 0, 'weapon', cls(s)); w.kind = CLASSES[s.cls].weapons[0]; s.equip.weapon = w; }
+}
+export function cantWhy(it, s = H.s) {
+  const C = CLASSES[s.cls];
+  if (it.slot === 'boots') return `${C.name} не носит сапоги`;
+  if (it.kind === 'conch') return 'Раковину носит только Зовущая прилив';
+  if (C.offhand === 'conch') return `${C.name} вместо щита носит раковину`;
+  return `${C.name} не носит щит`;
+}
 export function canEquip(it, s = H.s) {
   const C = CLASSES[s.cls];
   if (it.slot === 'boots') return !C.noBoots;
@@ -238,6 +258,7 @@ export function loadChar(id) {
   setUid((d.uid || 1000) + 1);
   migrateTree(d.s);
   syncSkills(d.s);
+  syncGear(d.s);
   return d.s;
 }
 export function deleteChar(id) {
