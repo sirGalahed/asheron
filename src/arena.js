@@ -82,7 +82,7 @@ export class Arena {
     s.hp = st.maxHp; s.mana = st.maxMana;
     this.half = Math.min(620, g.cameras.main.width / g.cameras.main.zoom / 2 - 90);
     const c = mode === 'bot' ? pick(Object.keys(CLASSES).filter((k) => g.textures.exists(`herosp_${k}`))) : (CLASSES[foe?.c] ? foe.c : 'barbarian');
-    const lvl = mode === 'bot' ? s.level + 10 + Math.floor(Math.random() * 11) : // бот на 10–20 уровней выше
+    const lvl = mode === 'bot' ? Math.round((s.level + 10 + Math.floor(Math.random() * 11)) * 1.5 ** (s.stars || 0)) : // на 10–20 уровней выше и ещё ×1,5 за каждую звезду
       Math.max(1, foe?.l | 0);
     const name = mode === 'bot' ? randomName(c, 1) : (foe?.n || 'Странник');
     const fx = cx + (side ? -340 : 340);
@@ -96,7 +96,7 @@ export class Arena {
     const def = { name: `${name} · ур. ${lvl}`, hp: 1, dmg: 1, speed: 190, range: ranged ? 520 : 150, atkCd: ranged ? 1.25 : 1.0, xp: 0, scale: 1.31, champ: true, arena: true, ranged: ranged ? (c === 'sorceress' ? 0x9fd8ff : c === 'necromancer' ? 0xa8ff9a : 0xffe0a0) : 0 };
     const armorK = (100 + st.armor * 4) / 100;
     // сила бота — его настоящие характеристики против характеристик героя (корень смягчает разрыв)
-    const ratio = (f) => Phaser.Math.Clamp(Math.sqrt(f(bst) / Math.max(1, f(st))), 1, 2.2);
+    const ratio = (f) => Phaser.Math.Clamp(Math.sqrt(f(bst) / Math.max(1, f(st))), 1, 2.2 + 0.25 * (s.stars || 0));
     const atkK = bot ? ratio(offence) : 1, defK = bot ? ratio(defence) : 1;
     this.bot = bot;
     this.botGear = botGear;
@@ -271,9 +271,10 @@ export class Arena {
     this.done = true;
     if (this.mode === 'pvp') arenaSend({ t: 'ar', dead: 1 });
     H.s.hp = 1;
+    const had = H.s.stars || 0; H.s.stars = Math.max(0, had - 1); bus.emit('stars'); save();
     this.g.knockDown?.(-this.g.hero.facing || -1);
     bus.emit('boss', null);
-    this.cd('✕', 'Поражение');
+    this.cd('✕', had ? 'Поражение: звезда потеряна' : 'Поражение');
     setTimeout(() => this.end(), 2800);
   }
   end() {

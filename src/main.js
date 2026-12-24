@@ -1,5 +1,6 @@
 import * as botLib from './bot.js';
 import Phaser from 'phaser';
+import { guardLoop } from './guard.js';
 import { VIEW_H, AREAS, SEG, CAMPAIGNS, setCampaign } from './world.js';
 import { H, newHero, save, loadChar, newCharId, bus, stats, skillStats, useCampaign } from './state.js';
 import { showMenu, showCampaigns, showRating } from './menu.js';
@@ -43,7 +44,7 @@ function start() {
     fps: { target: 60, limit: 60 },
     scene: [GameScene],
   });
-  window.__game = game;
+  guardLoop(game); window.__game = game;
   window.__H = H; window.__bus = bus;
   window.__bot = botLib; window.__AREAS = AREAS; window.__stats = stats; window.__sk = skillStats;
   window.__mk = (l, r, slot) => makeItem(l, r, slot || null, { id: H.s.cls, ...CLASSES[H.s.cls] });

@@ -679,7 +679,7 @@ function areaTextures(scene) {
   });
   mk(scene, 'mist', TW, 140, (c) => {
     const rnd = mulberry(77);
-    for (let k = 0; k < 60; k++) { const x = rnd() * TW, y = 40 + rnd() * 70; const g = c.createRadialGradient(x, y, 2, x, y, 70); g.addColorStop(0, 'rgba(255,255,255,0.35)'); g.addColorStop(1, 'rgba(255,255,255,0)'); c.fillStyle = g; c.fillRect(x - 70, y - 70, 140, 140); }
+    for (let k = 0; k < 60; k++) { const x = rnd() * TW, y = 74 + rnd() * 66; const g = c.createRadialGradient(x, y, 2, x, y, 70); g.addColorStop(0, 'rgba(255,255,255,0.16)'); g.addColorStop(1, 'rgba(255,255,255,0)'); c.fillStyle = g; c.fillRect(x - 70, y - 70, 140, 140); }
   });
   mk(scene, 'vignette', 256, 256, (c) => {
     const g = c.createRadialGradient(128, 140, 40, 128, 128, 182); g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(0.6, 'rgba(0,0,0,0.25)'); g.addColorStop(1, 'rgba(0,0,0,0.92)');

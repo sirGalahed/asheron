@@ -21,6 +21,7 @@ import { Stacks, RES_CAP } from './buffs.js';
 import { sfx, castSound, setMusic } from './audio.js';
 import { NET, sendState } from './net.js';
 import { pickAllowed, num, H, bus, stats, skillStats, skillDefOf, xpNeed, addToBag, save, rnd, rint, pick, refreshShop, cls, equipped } from './state.js';
+import { logError } from './guard.js';
 
 export const G = { paused: false, scene: null };
 const ell = (a, x, y) => Math.hypot(a.x - x, (a.y - y) * 2.2);
@@ -252,7 +253,7 @@ export class GameScene extends Phaser.Scene {
       const gr = add('cloud_ground', GROUND_TOP - 6, VIEW_H - GROUND_TOP + 6, 1, 0, 8); gr.tileScaleY = (VIEW_H - GROUND_TOP + 6) / 256;
     } else if (kind === 'main') { bg(); add(`nearg_${i}`, GROUND_TOP + 24, 160, 0.55, 1, 5); near(); add(`lip_${i}`, GROUND_TOP + 6, 90, 0.55, 1, 7); ground(); }
     if (kind === 'up') {
-      bg(90, 0xf4f0ff); const m = add('mist', GROUND_TOP - 40, 140, 0.3, 1, 3); m.setAlpha(0.7);
+      bg(0, 0xf4f0ff, `bg_${i}`, GROUND_TOP + 150); // во всю высоту: без чужой полосы неба сверху const m = add('mist', GROUND_TOP - 40, 140, 0.3, 1, 3); m.setAlpha(0.7);
       add(`nearg_${i}`, GROUND_TOP + 24, 200, 0.55, 1, 5, 0xe8e8f0); add(`lip_${i}`, GROUND_TOP + 6, 90, 0.55, 1, 7); ground(0xe8e4dc);
     }
     if (kind === 'down') {
@@ -274,7 +275,7 @@ export class GameScene extends Phaser.Scene {
     const fk = `fg_${i}_${kind || 'main'}`; fgTexture(this, fk, BIOMES[i], kind);
     const fg = this.add.tileSprite(0, VIEW_H + 18, W, FG_H, fk).setOrigin(0, 1).setScrollFactor(0).setDepth(5002).setAlpha(0.96);
     layers.push({ s: fg, f: 1.55, fg: true, key: fk });
-    layers.forEach((l) => l.s.setVisible(false));
+    layers.forEach((l) => { l.a = l.s.alpha; l.s.setVisible(false); }); // l.a — своя прозрачность слоя
     return { layers, dark };
   }
   setKeyAt(x) { const A = areaAt(x); if (A) return `${A.bi}_${A.kind}`; const bi = biomeOf(x); return inVillage(x) && ART()[`vbg_${bi}`] ? `${bi}_village` : String(bi); }
@@ -296,11 +297,11 @@ export class GameScene extends Phaser.Scene {
     // прежние затухания больше не действуют: иначе, вернувшись в зону, герой терял весь фон
     this.setFade?.forEach((tw) => tw.remove()); this.setFade = null;
     Object.entries(this.sets).forEach(([k, set]) => { if (k !== key && set !== prev) set.layers.forEach((l) => l.s.setVisible(false)); });
-    next.layers.forEach((l) => l.s.setVisible(true).setAlpha(instant ? 1 : 0));
+    next.layers.forEach((l) => l.s.setVisible(true).setAlpha(instant ? l.a : 0));
     const tidy = () => this.time.delayedCall(300, () => { if (this.curKey === key) this.unloadOtherBiomes(); });
     if (instant || !prev) { prev?.layers.forEach((l) => l.s.setVisible(false)); tidy(); return; }
     this.setFade = [
-      this.tweens.add({ targets: next.layers.map((l) => l.s), alpha: 1, duration: 900 }),
+      ...next.layers.map((l) => this.tweens.add({ targets: l.s, alpha: l.a, duration: 900 })),
       this.tweens.add({ targets: prev.layers.map((l) => l.s), alpha: 0, duration: 900, onComplete: () => { this.setFade = null; if (this.curKey !== key) return; prev.layers.forEach((l) => l.s.active && l.s.setVisible(false)); tidy(); } }),
     ];
   }
@@ -315,7 +316,7 @@ export class GameScene extends Phaser.Scene {
       set = this.sets[key] = this.buildSet(+bi, kind || 'main');
     }
     if (this.setFade) return;
-    set.layers.forEach((l) => { if (!l.s.visible) l.s.setVisible(true); if (!l.fg && l.s.alpha < 0.5) l.s.setAlpha(1); });
+    set.layers.forEach((l) => { if (!l.s.visible) l.s.setVisible(true); if (!l.fg && l.s.alpha < 0.05) l.s.setAlpha(l.a); });
   }
   showBiome(i, instant) {
     const key = this.setKeyAt(this.hero ? this.hero.x : H.s.x);
@@ -1075,7 +1076,11 @@ export class GameScene extends Phaser.Scene {
   }
 
   // ---------- главный цикл ----------
+  // ошибка в одном кадре не должна останавливать игру
   update(time, deltaMs) {
+    try { this.tick(time, deltaMs); } catch (e) { logError(e); }
+  }
+  tick(time, deltaMs) {
     const dt = Math.min(0.05, deltaMs / 1000);
     this.parallax();
     this.netTick(dt);

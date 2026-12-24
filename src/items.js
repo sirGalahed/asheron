@@ -305,11 +305,11 @@ function makeUnique(u, ilvl, cls) {
 }
 
 const EPIC_PREFIX = ['Пепельн', 'Сумрачн', 'Звёздн', 'Кровав', 'Грозов', 'Безмолвн'];
-const NOUN = { sword: ['клинок', 'm'], axe: ['секира', 'f'], mace: ['молот', 'm'], bow: ['лук', 'm'], spear: ['копьё', 'n'], staff: ['посох', 'm'], wand: ['жезл', 'm'], dagger: ['кинжал', 'm'],
+const NOUN = { sword: ['клинок', 'm'], axe: ['секира', 'f'], mace: ['молот', 'm'], bow: ['лук', 'm'], spear: ['копьё', 'n'], staff: ['посох', 'm'], wand: ['жезл', 'm'], dagger: ['кинжал', 'm'], scythe: ['коса', 'f'], conch: ['раковина', 'f'],
   shield: ['щит', 'm'], helm: ['шлем', 'm'], chest: ['панцирь', 'm'], gloves: ['перчатки', 'p'], boots: ['сапоги', 'p'] };
 const END = { m: 'ый', f: 'ая', n: 'ое', p: 'ые' };
 function epicName(it) {
-  const [n, g] = NOUN[it.kind] || NOUN[it.slot];
+  const [n, g] = NOUN[it.kind] || NOUN[it.slot] || ['оружие', 'n']; // новый вид вещи без имени не должен ронять игру
   return `${pick(EPIC_PREFIX)}${END[g]} ${n}`;
 }
 
