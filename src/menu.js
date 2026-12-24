@@ -21,15 +21,10 @@ import { LOCKED, LOCKED_ORDER, isUnlocked } from './unlocks.js';
 // классы-награды можно создавать после открытия (а в режиме разработки — сразу)
 const playable = (c) => isUnlocked(c) || /[?&]dev\b/.test(location.search);
 
-import { audioInit, setMusic } from './audio.js';
 export function showMenu(root, { onPlay, onCreate }) {
   const picks = () => ORDER.map((c) => `<button class="cp ${c === cur ? 'on' : ''}" data-c="${c}" title="${esc(CLASSES[c].name)}"><img src="${img(c)}" alt=""><span>${esc(CLASSES[c].name)}</span></button>`).join('')
     + LOCKED_ORDER.map((c) => `<button class="cp ${c === cur ? 'on' : ''} ${playable(c) ? '' : 'lock'}" data-c="${c}" title="${esc(LOCKED[c].name)}"><img src="${img(c)}" alt=""><i class="lk">🔒</i><span>${esc(LOCKED[c].name)}</span></button>`).join('');
   root.__redraw = () => draw();
-  // музыка главного меню — с первого касания (браузер не даёт звук раньше)
-  const startMusic = () => { audioInit(); setMusic({ menu: true }); };
-  root.addEventListener('pointerdown', startMusic, { once: true });
-  root.addEventListener('keydown', startMusic, { once: true });
   let mode = listChars().length ? 'list' : 'create';
   let cur = 'barbarian', name = '', auto = true, delArm = null;
   const draw = () => {

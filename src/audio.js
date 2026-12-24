@@ -19,11 +19,20 @@ export function audioInit() {
   try { enabled = localStorage.getItem('asheron-sound') !== 'off'; musicOn = localStorage.getItem('asheron-music') !== 'off'; } catch (e) { /* нет */ }
   sfxBus.gain.value = enabled ? 0.32 : 0; musMaster.gain.value = musicOn ? 1 : 0;
   startMusic();
-  loadSfx();
+}
+// звук запрещён браузером до первого нажатия?
+export const audioBlocked = () => !!ctx && musicOn && ctx.state !== 'running';
+// первое нажатие: будим звук и запускаем дорожку, которую браузер не пустил
+export function unlockAudio() {
+  audioInit(); if (!ctx) return;
+  if (ctx.state !== 'running') ctx.resume();
+  const el = FM.cur && FM.el[FM.cur];
+  if (el?.paused) el.play().then(() => synthLevel(false)).catch(() => {});
 }
 // ---------- записанные звуки (ElevenLabs): dist/sfx/<группа>_<n>.mp3, список в sfx/index.json ----------
 const SF = { n: {}, buf: {} };
-function loadSfx() {
+export function loadSfx() {
+  if (SF.on || !ctx) return; SF.on = true;
   fetch('sfx/index.json').then((r) => r.json()).then((idx) => {
     SF.n = idx;
     for (const [g, n] of Object.entries(idx)) for (let i = 1; i <= n; i++) {
@@ -214,7 +223,7 @@ function playFile(name) {
   const el = fileTrack(name);
   if (!el) { synthLevel(name !== 'menu'); return; }
   FM.g[name].gain.setTargetAtTime(name === 'battle' ? 0.28 : 0.22, t, name === 'battle' ? 0.5 : 1.4);
-  el.play().then(() => synthLevel(false)).catch(() => synthLevel(true));
+  el.play().then(() => synthLevel(false)).catch((e) => synthLevel(e?.name !== 'NotAllowedError')); // запрет автозапуска — ждём нажатия, а не включаем синтезатор
 }
 // боевая тема (игра включает её при здоровье ≤30% в бою) держится ещё 4 с после
 const BATTLE_TAIL = 4;

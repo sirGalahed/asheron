@@ -7,7 +7,7 @@ import { showMenu, showCampaigns, showRating } from './menu.js';
 import { localBoard } from './arena.js';
 import { GameScene, G } from './game.js';
 import { initUI } from './ui.js';
-import { audioInit, setMusic } from './audio.js';
+import { audioInit, setMusic, unlockAudio, audioBlocked, loadSfx } from './audio.js';
 import { makeItem } from './items.js';
 import { CLASSES } from './classes.js';
 import { netStart, player, NET, arenaSend } from './net.js';
@@ -68,6 +68,17 @@ const title = document.getElementById('title');
 // после героя — выбор кампании; вторая кампания подгружает свой арт (art2.js)
 let picking = false, begun = false;
 const pickCampRef = {};
+// большая графика грузится, пока игрок в меню; адрес с отпечатком файла — браузер хранит её до следующего обновления
+function loadScript(f, tries = 3) {
+  return new Promise((ok, bad) => {
+    const sc = document.createElement('script'), v = window.ASH_VER?.[f];
+    sc.src = f + (v ? `?v=${v}` : ''); sc.onload = ok;
+    sc.onerror = () => { sc.remove(); if (tries > 1) setTimeout(() => loadScript(f, tries - 1).then(ok, bad), 1200); else bad(new Error(f)); };
+    document.head.appendChild(sc);
+  });
+}
+let artP = null;
+const loadArt = () => (artP ||= loadScript('art.js').catch((e) => { artP = null; throw e; }));
 // кампании в работе видны только с ?dev в адресе
 const DEV = /[?&]dev\b/.test(location.search);
 const pickCamp = (fresh) => showCampaigns(title, H.s, CAMPAIGNS.filter((c) => !c.wip || DEV), Object.assign(pickCampRef, {
@@ -100,14 +111,12 @@ const pickCamp = (fresh) => showCampaigns(title, H.s, CAMPAIGNS.filter((c) => !c
     setCampaign(n);
     const first = useCampaign(H.s, n, SEG) || fresh;
     const go = () => { if (first && !noStory) storyOnReady(n); begin(); };
+    showLoading();
     // своя графика кампании (art2.js, art3.js) подгружается поверх общей
     const key = `ASH_ART${n}`;
-    if (n > 1 && !window[key]) {
-      showLoading();
-      const sc = document.createElement('script'); sc.src = `art${n}.js`;
-      sc.onload = () => { Object.assign(window.ASH_ART, window[key] || {}); go(); };
-      sc.onerror = go; document.head.appendChild(sc);
-    } else go();
+    const extra = n > 1 && !window[key] ? loadScript(`art${n}.js`) : null;
+    loadArt().then(() => extra).then(() => { if (extra) Object.assign(window.ASH_ART, window[key] || {}); go(); })
+      .catch(() => { const tip = document.querySelector('#loading .ld-tip'); if (tip) tip.textContent = 'Не удалось загрузить графику. Проверьте связь и обновите страницу.'; });
   },
 }));
 function storyOnReady(n) {
@@ -119,6 +128,18 @@ showMenu(title, {
   onPlay: (id) => { const st = loadChar(id); if (!st) return; H.cid = id; H.s = st; pickCamp(false); },
   onCreate: (cls, name) => { H.cid = newCharId(); H.s = newHero(cls); H.s.name = name; H.s.camp = 1; pickCamp(true); },
 });
+
+// графику начинаем качать, как только меню нарисовано
+requestAnimationFrame(() => setTimeout(() => loadArt().catch(() => {}), 0));
+// Музыка меню: пробуем сразу. Если браузер не даёт звук до первого нажатия — показываем заставку «Нажмите, чтобы войти».
+audioInit(); setMusic({ menu: true });
+const unlock = () => { unlockAudio(); document.getElementById('gatein')?.remove(); ['pointerup', 'keydown', 'click'].forEach((t) => removeEventListener(t, unlock, true)); };
+['pointerup', 'keydown', 'click'].forEach((t) => addEventListener(t, unlock, true));
+setTimeout(() => {
+  if (begun || !audioBlocked() || document.getElementById('gatein')) return;
+  const b = document.createElement('button'); b.id = 'gatein'; b.type = 'button';
+  b.innerHTML = '<b>Ашерон</b><span>Нажмите, чтобы войти</span>'; document.body.appendChild(b); b.focus();
+}, 250);
 
 let uiReady = false;
 // экран загрузки: герои в кольце монстров и прогресс-бар
@@ -151,7 +172,7 @@ function showLoading() {
 
 function begin() {
   if (begun) return; begun = true;
-  audioInit(); setMusic({ menu: true });
+  unlockAudio(); setMusic({ menu: true }); loadSfx();
   showLoading();
   title.hidden = true;
   if (!uiReady) { initUI(); uiReady = true; }
@@ -166,5 +187,3 @@ window.__toMenu = () => { save(); location.reload(); };
 addEventListener('pagehide', save);
 document.addEventListener('visibilitychange', () => { if (document.hidden) save(); });
 
-addEventListener('pointerdown', () => audioInit(), { once: true });
-addEventListener('keydown', () => audioInit(), { once: true });

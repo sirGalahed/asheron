@@ -2,7 +2,10 @@
 // Запуск:  npm install  &&  npm start      (порт — из переменной PORT, по умолчанию 8080)
 // Игра открывается по адресу сервера; клиент сам подключается к ws на том же хосте.
 import http from 'node:http';
-import { readFile } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
+import { gzip } from 'node:zlib';
+import { promisify } from 'node:util';
+import { createHash } from 'node:crypto';
 import { join, extname, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
@@ -11,6 +14,19 @@ const ROOT = join(fileURLToPath(new URL('.', import.meta.url)), '..', 'dist');
 const PORT = Number(process.env.PORT) || 8080;
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json', '.png': 'image/png', '.webp': 'image/webp', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.mp3': 'audio/mpeg', '.ogg': 'audio/ogg', '.m4a': 'audio/mp4' };
 
+// тексты и скрипты держим в памяти сжатыми, с отпечатком: повторный вход не качает их заново
+const gz = promisify(gzip), packed = new Map();
+async function pack(file, prep) {
+  const st = await stat(file), key = `${st.mtimeMs}:${st.size}`, hit = packed.get(file);
+  if (hit?.key === key) return hit.p;
+  const p = (async () => { let raw = await readFile(file); if (prep) raw = prep(raw); return { raw, gz: await gz(raw, { level: 6 }), tag: `"${createHash('sha1').update(raw).digest('hex').slice(0, 16)}"` }; })();
+  packed.set(file, { key, p }); p.catch(() => packed.delete(file));
+  return p;
+}
+// подсказываем клиенту адрес ws-сервера (тот же хост)
+const withWs = (b) => Buffer.from(b.toString('utf8').replace('<head>', '<head><script>window.ASH_SERVER=(location.protocol==="https:"?"wss://":"ws://")+location.host+"/ws";</script>'));
+for (const f of ['index.html', 'art.js', 'art2.js', 'art3.js']) pack(join(ROOT, f), f === 'index.html' ? withWs : null).catch(() => {});
+
 const server = http.createServer(async (req, res) => {
   try {
     let path = decodeURIComponent((req.url || '/').split('?')[0]);
@@ -18,12 +34,17 @@ const server = http.createServer(async (req, res) => {
     if (path === '/health') { res.writeHead(200); return res.end('ok'); }
     const file = normalize(join(ROOT, path));
     if (!file.startsWith(ROOT)) { res.writeHead(403); return res.end(); }
-    let body = await readFile(file);
-    if (path === '/index.html') {
-      // подсказываем клиенту адрес ws-сервера (тот же хост)
-      body = Buffer.from(body.toString('utf8').replace('<head>', '<head><script>window.ASH_SERVER=(location.protocol==="https:"?"wss://":"ws://")+location.host+"/ws";</script>'));
-    }
     const type = TYPES[extname(file)] || 'application/octet-stream';
+    if (/^text\/|json/.test(type)) {
+      const f = await pack(file, path === '/index.html' ? withWs : null);
+      const cache = /[?&]v=[0-9a-f]+/.test(req.url) ? 'public, max-age=31536000, immutable' : 'no-cache';
+      const h = { 'Content-Type': type, 'Cache-Control': cache, ETag: f.tag, Vary: 'Accept-Encoding' };
+      if (String(req.headers['if-none-match'] || '').includes(f.tag.slice(1, -1))) { res.writeHead(304, h); return res.end(); }
+      const zip = /\bgzip\b/.test(req.headers['accept-encoding'] || ''), body = zip ? f.gz : f.raw;
+      if (zip) h['Content-Encoding'] = 'gzip';
+      h['Content-Length'] = body.length; res.writeHead(200, h); return res.end(body);
+    }
+    const body = await readFile(file);
     const big = /^(image|audio)\//.test(type);
     const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
     if (m && type.startsWith('audio/')) { // перемотка и повтор музыки
