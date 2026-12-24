@@ -4,16 +4,17 @@
 import Phaser from 'phaser';
 import { LANE_TOP, LANE_BOT, VIEW_H, BIOMES, CAMP, AREAS, depthScale } from './world.js';
 import { CLASSES } from './classes.js';
-import { RARITY, makeItem } from './items.js';
+import { makeBot, offence, defence, skillPower } from './bot.js';
 import { NET, arenaSend, player } from './net.js';
-import { H, bus, stats, rnd, pick, save } from './state.js';
+import { H, bus, stats, skillStats, rnd, pick, save } from './state.js';
 
 const MID = Math.round((LANE_TOP + LANE_BOT) / 2);
 const HITS = 22; // сколько средних ударов выдерживает каждый боец
 const BOT_NAMES = ['Ворон', 'Ирга', 'Беляна', 'Грим', 'Святогор', 'Мирава', 'Хорт', 'Ждана', 'Остромир', 'Рогнеда', 'Тур', 'Велеса', 'Брячислав', 'Ольха', 'Яробор', 'Милана'];
 const BOARD_KEY = 'asheron-arena-board';
 // как умения класса выглядят у бота
-const BOT_ACT = { proj: 'bolt', chain: 'bolt', drain: 'bolt', curse: 'bolt', nova: 'nova', spin: 'nova', aura: 'nova', zone: 'meteor', meteor: 'meteor', smite: 'meteor', corpse: 'meteor', wave: 'wave', dash: 'leap', zeal: 'leap', melee: 'heavy', heal: 'heal', shield: 'heal', buff: 'rage', summon: 'rage' };
+const BOT_ACT = { proj: 'bolt', chain: 'bolt', drain: 'bolt', curse: 'bolt', nova: 'nova', spin: 'nova', aura: 'nova', zone: 'meteor', meteor: 'meteor', smite: 'meteor', corpse: 'meteor', wave: 'wave', dash: 'leap', zeal: 'leap', melee: 'heavy', heal: 'heal', shield: 'heal', buff: 'rage', summon: 'rage',
+  doom: 'meteor', thread: 'bolt', charm: 'rage', decoy: 'heal', foresee: 'heal', flood: 'wave', storm: 'wave', song: 'rage', mount: 'leap' };
 
 export function localBoard() { try { return JSON.parse(localStorage.getItem(BOARD_KEY) || 'null') || { pvp: {}, bots: {} }; } catch (e) { return { pvp: {}, bots: {} }; } }
 function recordLocal(mode, lvl) {
@@ -81,11 +82,11 @@ export class Arena {
     s.hp = st.maxHp; s.mana = st.maxMana;
     this.half = Math.min(620, g.cameras.main.width / g.cameras.main.zoom / 2 - 90);
     const c = mode === 'bot' ? pick(Object.keys(CLASSES).filter((k) => g.textures.exists(`herosp_${k}`))) : (CLASSES[foe?.c] ? foe.c : 'barbarian');
-    const lvl = mode === 'bot' ? s.level : Math.max(1, foe?.l | 0);
+    const lvl = mode === 'bot' ? s.level + 10 + Math.floor(Math.random() * 11) : // бот на 10–20 уровней выше
+      Math.max(1, foe?.l | 0);
     const name = mode === 'bot' ? pick(BOT_NAMES) : (foe?.n || 'Странник');
     const fx = cx + (side ? -340 : 340);
-    // бот одет в случайные вещи своего уровня: не хуже уникальных (жёлтых), каждая третья — эпохальная
-    const botGear = mode === 'bot' ? ['weapon', 'helm', 'chest', 'gloves', 'boots'].map((sl) => makeItem(lvl, Math.random() < 0.3 ? 5 : 4, sl, { id: c, ...CLASSES[c] })) : [];
+    const bot = mode === 'bot' ? makeBot(c, lvl) : null, bst = bot && stats(bot), botGear = bot ? Object.values(bot.equip) : [];
     const botR = botGear.length ? Math.min(...botGear.map((it) => it.rarity)) : 0;
     const rig = g.heroRig(fx, MID, c);
     if (mode === 'bot') { const k = `herosp_${c}_${botR === 5 ? 'orange' : 'yellow'}`; if (rig.setKey && g.textures.exists(k)) rig.setKey(k, 262); }
@@ -94,25 +95,23 @@ export class Arena {
     const ranged = ['amazon', 'sorceress', 'necromancer', 'tidecaller'].includes(c);
     const def = { name: `${name} · ур. ${lvl}`, hp: 1, dmg: 1, speed: 190, range: ranged ? 520 : 150, atkCd: ranged ? 1.25 : 1.0, xp: 0, scale: 1.31, champ: true, arena: true, ranged: ranged ? (c === 'sorceress' ? 0x9fd8ff : c === 'necromancer' ? 0xa8ff9a : 0xffe0a0) : 0 };
     const armorK = (100 + st.armor * 4) / 100;
-    // сила бота — по его вещам против вещей героя: голого героя жёлтый бот бьёт заметно больнее
-    const slots = ['weapon', 'helm', 'chest', 'gloves', 'boots'];
-    // вещи сравниваются по качеству и уровню: у бота они ровно его уровня
-    const power = (it) => (it ? RARITY[it.rarity].mult * (0.6 + 0.4 * Math.min(1.2, (it.ilvl || 1) / Math.max(1, lvl))) : 0.5);
-    const heroM = slots.reduce((a, sl) => a + power(s.equip?.[sl]), 0) / slots.length;
-    const botM = botGear.length ? botGear.reduce((a, it) => a + power(it), 0) / botGear.length : 1;
-    const gearK = mode === 'bot' ? Phaser.Math.Clamp(botM / heroM, 0.9, 1.8) : 1;
+    // сила бота — его настоящие характеристики против характеристик героя (корень смягчает разрыв)
+    const ratio = (f) => Phaser.Math.Clamp(Math.sqrt(f(bst) / Math.max(1, f(st))), 1, 2.2);
+    const atkK = bot ? ratio(offence) : 1, defK = bot ? ratio(defence) : 1;
+    this.bot = bot;
     this.botGear = botGear;
     const e = {
       type: 'arena', def, rig, lvl, x: fx, y: MID, cls: c,
-      hp: mode === 'bot' ? this.hitBase * gearK : 1000, maxHp: mode === 'bot' ? this.hitBase * gearK : 1000,
-      dmg: st.maxHp * 0.075 * armorK * gearK,
+      hp: mode === 'bot' ? this.hitBase * defK : 1000, maxHp: mode === 'bot' ? this.hitBase * defK : 1000,
+      dmg: st.maxHp * 0.075 * armorK * atkK,
       cd: 1.2, stun: 0, slow: 0, slowT: 0, dots: [], vuln: 0, vulnT: 0, weak: 0, attacking: 0, spacing: 0, laneOff: 0,
       bar: g.add.graphics().setDepth(4500), net: mode === 'pvp',
     };
     if (mode === 'bot') {
-      // случайные 3 умения класса бота
-      const sk = Object.entries(CLASSES[c].skills || {}).filter(([, d]) => BOT_ACT[d.type]);
-      e.skills = Phaser.Utils.Array.Shuffle(sk).slice(0, 3).map(([, d]) => ({ name: d.name, act: BOT_ACT[d.type], color: d.color }));
+      // навыки бота: ранги, усиления и перки повышают силу, вещи — крит, вампиризм, скорость и перезарядку
+      e.skills = bot.bar.map((id) => { const d = CLASSES[c].skills[id], ss = skillStats(id, bot); return { id, name: d.name, act: BOT_ACT[d.type] || 'bolt', color: d.color, k: Math.min(2, 1 + (skillPower(id, bot) - 1) * 0.35), cd: Phaser.Math.Clamp(ss.cd, 2.5, 14), left: 0 }; });
+      e.crit = bst.crit; e.leech = bst.leech; e.cdr = bst.cdr; e.cap = st.maxHp * 0.45 * armorK;
+      def.speed = Math.round(190 * Math.min(1.5, bst.speed));
       e.skT = 2.5;
     } else { e.tx = fx; e.ty = MID; e.fhp = 1; }
     this.foe = e;
@@ -120,7 +119,7 @@ export class Arena {
     bus.emit('boss', e);
     this.label = g.add.text(fx, MID - 300, def.name, { fontFamily: 'Georgia, serif', fontSize: '18px', color: '#ffb0a0', stroke: '#140a08', strokeThickness: 5 }).setOrigin(0.5).setDepth(4000);
     this.backdrop(true);
-    this.cd('Бой!', mode === 'bot' ? `Соперник: ${name}, ${CLASSES[c].name} · вещи ур. ${lvl}: ${botGear.filter((it) => it.rarity === 5).length} эпох., ${botGear.filter((it) => it.rarity === 4).length} уник.` : `Соперник: ${name}`);
+    this.cd('Бой!', mode === 'bot' ? `Соперник: ${name}, ${CLASSES[c].name} · ур. ${lvl}, вещи: ${botGear.filter((it) => it.rarity === 5).length} эпох., ${botGear.filter((it) => it.rarity === 4).length} уник.` : `Соперник: ${name}`);
     setTimeout(() => { if (this.on) this.cd(null); }, 1300);
     bus.emit('arena');
   }
@@ -207,38 +206,48 @@ export class Arena {
     const g = this.g, hx = g.hero.x, hy = g.hy, dir = Math.sign(hx - e.x) || 1;
     e.skT -= dt;
     if (e.skT > 0 || !e.skills?.length || e.attacking > 0) return;
-    e.skT = rnd(2.6, 4.2);
-    const sk = pick(e.skills), col = Phaser.Display.Color.HexStringToColor(sk.color || '#ffffff').color;
+    const ready = e.skills.filter((q) => this.t >= q.left); if (!ready.length) return;
+    e.skT = rnd(2.2, 3.6) * (1 - (e.cdr || 0));
+    const sk = pick(ready), col = Phaser.Display.Color.HexStringToColor(sk.color || '#ffffff').color;
     g.floatText(e.x, e.y - 330, sk.name, sk.color || '#ffd8a0', 20);
+    sk.left = this.t + sk.cd;
     e.rig.play('cast', 0.5);
+    // удар навыком: сила навыка, крит и вампиризм; один удар не отнимает больше 45% здоровья героя
+    const strike = (m) => {
+      const crit = Math.random() < e.crit, hp0 = H.s.hp;
+      g.hitHero(Math.min(e.cap, e.dmg * m * sk.k * (crit ? 1.7 : 1)), e);
+      const took = Math.max(0, hp0 - H.s.hp);
+      if (crit && took) g.floatText(hx, hy - 285, 'Крит!', '#ffd23a', 20);
+      if (e.leech && took && e.hp > 0) e.hp = Math.min(e.maxHp, e.hp + e.maxHp * (took / stats().maxHp) * Math.min(0.5, e.leech));
+    };
     const near = (r) => Math.abs(hx - e.x) < r && Math.abs(hy - e.y) < r * 0.45 && g.jumpY > -80;
     if (sk.act === 'bolt') {
-      const save = e.def.ranged; e.def.ranged = col;
+      const save = e.def.ranged, d0 = e.dmg; e.def.ranged = col; e.dmg = Math.min(e.cap, d0 * sk.k);
       for (const oy of [-70, 0, 70]) g.enemyBolt(e, { x: hx, y: hy + oy });
-      e.def.ranged = save;
+      e.def.ranged = save; e.dmg = d0;
     } else if (sk.act === 'nova') {
       g.ringFx(e.x, e.y, col, 280);
-      if (near(280)) g.hitHero(e.dmg * 1.5, e);
+      if (near(280)) strike(1.5);
     } else if (sk.act === 'wave') {
       g.ringFx(e.x, e.y, col, 340);
-      if (near(340)) { g.hitHero(e.dmg * 1.2, e); g.knockDown(dir); }
+      if (near(340)) { strike(1.2); g.knockDown(dir); }
     } else if (sk.act === 'meteor') {
       const tx = hx, ty = hy;
       g.ringFx(tx, ty, 0xff6030, 130, 0.9);
       g.time.delayedCall(800, () => {
         if (!this.on || this.done) return;
         g.ringFx(tx, ty, col, 160); g.cameras.main.shake(120, 0.006);
-        if (Math.abs(g.hero.x - tx) < 140 && Math.abs(g.hy - ty) < 70) g.hitHero(e.dmg * 2.2, e);
+        if (Math.abs(g.hero.x - tx) < 140 && Math.abs(g.hy - ty) < 70) strike(2.2);
       });
     } else if (sk.act === 'leap') {
       e.leap = { t: 0, dur: 0.55, x0: e.x, y0: e.y, x1: Phaser.Math.Clamp(hx - dir * 70, this.minX(), this.maxX()), y1: hy };
     } else if (sk.act === 'heavy') {
-      if (near(190)) { g.hitHero(e.dmg * 2, e); g.cameras.main.shake(100, 0.005); }
+      if (near(190)) { strike(2); g.cameras.main.shake(100, 0.005); }
       else e.leap = { t: 0, dur: 0.5, x0: e.x, y0: e.y, x1: Phaser.Math.Clamp(hx - dir * 70, this.minX(), this.maxX()), y1: hy };
     } else if (sk.act === 'heal') {
-      e.hp = Math.min(e.maxHp, e.hp + e.maxHp * 0.15); g.ringFx(e.x, e.y, 0x9affa0, 160);
+      e.hp = Math.min(e.maxHp, e.hp + e.maxHp * 0.12 * sk.k); g.ringFx(e.x, e.y, 0x9affa0, 160);
     } else if (sk.act === 'rage') {
-      e.dmg *= 1.15; g.ringFx(e.x, e.y, 0xff5040, 160);
+      e.dmg = Math.min(e.cap, e.dmg * (1 + 0.1 * sk.k)); g.ringFx(e.x, e.y, 0xff5040, 160);
     }
   }
 

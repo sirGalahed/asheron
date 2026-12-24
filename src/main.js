@@ -1,3 +1,4 @@
+import * as botLib from './bot.js';
 import Phaser from 'phaser';
 import { VIEW_H, AREAS, SEG, CAMPAIGNS, setCampaign } from './world.js';
 import { H, newHero, save, loadChar, newCharId, bus, stats, skillStats, useCampaign } from './state.js';
@@ -44,7 +45,7 @@ function start() {
   });
   window.__game = game;
   window.__H = H; window.__bus = bus;
-  window.__AREAS = AREAS; window.__stats = stats; window.__sk = skillStats;
+  window.__bot = botLib; window.__AREAS = AREAS; window.__stats = stats; window.__sk = skillStats;
   window.__mk = (l, r, slot) => makeItem(l, r, slot || null, { id: H.s.cls, ...CLASSES[H.s.cls] });
 }
 
