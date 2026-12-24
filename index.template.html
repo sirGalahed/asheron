@@ -447,9 +447,10 @@ body.portrait .lvlb{top:-30px;left:auto;right:6px;transform:none}
 .bagh{position:sticky;top:-4px;z-index:1;margin:-4px -4px 4px;padding:4px 8px;background:#140c0e;font:700 14px var(--fh);color:var(--gold2);border-bottom:1px solid #3a2a18}
 .bagh small{font:400 12px var(--fb);color:#a89878;margin-left:6px}
 #modal.invm #detail{grid-area:info;height:auto;min-height:0;overflow:auto}
-#modal.invm #detail .card{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;grid-auto-flow:row dense;gap:0 16px;padding:8px 12px;height:100%}
+#modal.invm #detail .card{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;grid-auto-flow:row dense;gap:0 16px;padding:8px 12px;min-height:100%;align-content:start}
 #modal.invm #detail .card .ct{grid-column:1;grid-row:1 / span 3}
 #modal.invm #detail .card p{grid-column:2;margin:1px 0;font-size:14px}
+#modal.invm #detail .card .cmp{grid-column:1;font-weight:600}
 #modal.invm #detail .card .acts{grid-column:3;grid-row:1 / span 4;flex-direction:column;margin:0;justify-content:center}
 #modal.invm #detail .card .ct img{width:56px}
 @media (max-width:700px),(max-aspect-ratio:1/1){

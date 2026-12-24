@@ -2,6 +2,7 @@
 import { CLASSES, MAX_RANK, MAX_EXT } from './classes.js';
 import { makeItem, classSlots } from './items.js';
 import { stats, skillStats } from './state.js';
+export { offence, defence } from './state.js';
 
 const shuffle = (a) => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 
@@ -31,9 +32,6 @@ export function makeBot(cls, level) {
   return s;
 }
 
-// средний удар и живучесть героя с учётом всех бонусов вещей
-export const offence = (st) => ((st.min + st.max) / 2) * st.dmgMul * (1 + 0.7 * st.crit);
-export const defence = (st) => (st.maxHp * (100 + st.armor * 4)) / 100 / (1 - st.res);
 // во сколько раз навык с рангами, усилениями и перками сильнее необученного
 export function skillPower(id, s) {
   const now = skillStats(id, s), base = CLASSES[s.cls].skills[id].stats(1, [0, 0, 0]);

@@ -2,7 +2,7 @@ import { CLASS_BUFF, RES_CAP } from './buffs.js';
 import { applyPerks } from './perks.js';
 // Состояние героя, сохранение, характеристики.
 import { CLASSES, MAX_RANK, MAX_EXT } from './classes.js';
-import { SLOTS, makeItem, fixConch, rescaleOld, UNIQUE_BY_ID, setUid, getUid, itemPower, setLootDiff } from './items.js';
+import { SLOTS, makeItem, fixConch, rescaleOld, UNIQUE_BY_ID, setUid, getUid, setLootDiff } from './items.js';
 import { villageX } from './world.js';
 
 const SAVE_KEY = 'asheron-save-v2';
@@ -219,10 +219,9 @@ export function refreshShop(vi, s = H.s) {
   s.shopAt = vi;
 }
 
-export function better(it, s = H.s) {
-  const cur = s.equip[it.slot];
-  return !cur || itemPower(it) > itemPower(cur);
-}
+// средний удар и живучесть героя с учётом всех бонусов вещей
+export const offence = (st) => ((st.min + st.max) / 2) * st.dmgMul * (1 + 0.7 * st.crit);
+export const defence = (st) => (st.maxHp * (100 + st.armor * 4)) / 100 / (1 - st.res);
 
 // ---------- несколько героев: у каждого своё сохранение ----------
 const ROSTER_KEY = 'asheron-chars';

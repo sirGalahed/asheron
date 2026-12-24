@@ -1,7 +1,7 @@
 import { CLASS_BUFF } from './buffs.js';
 // DOM-интерфейс в духе Diablo.
 import { CLASSES, CLASS_IDS, MAX_RANK, MAX_EXT } from './classes.js';
-import { RARITY, SLOTS, SLOT_NAMES, slotName, classSlots, AFFIX, UNIQUE_BY_ID, EPOCH_BY_ID, STYLES, STYLE_NAMES, itemPower } from './items.js';
+import { RARITY, SLOTS, SLOT_NAMES, slotName, classSlots, AFFIX, UNIQUE_BY_ID, EPOCH_BY_ID, STYLES, STYLE_NAMES } from './items.js';
 import { BIOMES, SECRETS, diffName, DIFFS, MAX_DIFF, CAMP, VICTORY_TEXT, CAMPAIGNS } from './world.js';
 import { LOCKED, unlock, rewardOf } from './unlocks.js';
 import { LORE } from './menu.js';
@@ -9,7 +9,7 @@ import { randomName, cleanName } from './names.js';
 import { perksFor } from './perks.js';
 import { NET, sendChat, player, savePlayer, arenaSend } from './net.js';
 import { localBoard } from './arena.js';
-import { pickAllowed, num, H, bus, stats, learnedSkills, skillIds, skillDefOf, canRank, canExt, canPerk, respec, respecRefund, spentPoints, equip, unequip, repairCost, refreshShop, save, BAG_SIZE, sellPrice, canEquip, cantWhy, xpNeed } from './state.js';
+import { pickAllowed, num, H, bus, stats, learnedSkills, skillIds, skillDefOf, canRank, canExt, canPerk, respec, respecRefund, spentPoints, equip, unequip, repairCost, refreshShop, save, BAG_SIZE, sellPrice, canEquip, cantWhy, offence, defence, xpNeed } from './state.js';
 import { itemIcon, skillIcon, ART } from './tex.js';
 import { G } from './game.js';
 import { toggleSound, soundOn, toggleMusic, musicOnNow, sfx } from './audio.js';
@@ -169,9 +169,9 @@ function openCharacter() {
     </div>
     <div class="cstats">
       ${sec('Развитие', [row('Уровень', s.level), row('Опыт', `${n(s.xp)} / ${n(xpNeed(s.level))}`), row('Свободные очки навыков', s.points || 0), row('Золото', n(s.gold)), row('Сложность', esc(diffName(s.diff || 0)))])}
-      ${sec('Жизнь и мана', [row('Здоровье', `${n(s.hp)} / ${n(st.maxHp)}`), row('Мана', `${n(s.mana)} / ${n(st.maxMana)}`), row('Восстановление здоровья', `${st.hpRegen.toFixed(1)}/с`), row('Восстановление маны', `${st.manaRegen.toFixed(1)}/с`), row('Зелья здоровья / маны', `${s.potions?.[0] ?? 0} / ${s.potions?.[1] ?? 0}`)])}
-      ${sec('Атака', [row('Урон оружия', `${st.min}–${st.max}`), row('Бонус к урону', `+${pct(st.dmgMul - 1)}`), row('Средний удар', n(avg)), row('Шанс крита', pct(st.crit)), row('Ускорение перезарядки', pct(st.cdr)), row('Вампиризм', pct(st.leech))])}
-      ${sec('Защита', [row('Броня', n(st.armor)), row('Сопротивление урону', pct(st.res)), row('Шипы', st.thorns ? pct(st.thorns) : '—'), row('Скорость бега', pct(st.speed))])}
+      ${sec('Жизнь и мана', [row('Здоровье', `${n(s.hp)} / ${n(st.maxHp)}`), row('Мана', `${n(s.mana)} / ${n(st.maxMana)}`), row('Восстановление здоровья', `${st.hpRegen.toFixed(1)}/с`), row('Восстановление маны', `${st.manaRegen.toFixed(1)}/с`), row('Зелья здоровья / маны', `${s.potions?.hp ?? 0} / ${s.potions?.mana ?? 0}`)])}
+      ${sec('Атака', [row('Урон оружия', `${num(st.min)}–${num(st.max)}`), row('Бонус к урону', `+${pct(st.dmgMul - 1)}`), row('Средний удар', num(avg)), row('Шанс крита', pct(st.crit)), row('Ускорение перезарядки', pct(st.cdr)), row('Вампиризм', pct(st.leech))])}
+      ${sec('Защита', [row('Броня', num(st.armor)), row('Сопротивление урону', pct(st.res)), row('Шипы', st.thorns ? pct(st.thorns) : '—'), row('Скорость бега', pct(st.speed))])}
       ${sec('Путь', [row('Кампания', esc(CAMPAIGNS.find((c) => c.id === camp)?.name || '')), row('Боссов повержено', `${bosses} / 5`), row('Записи найдено', `${(s.pages || []).length} / ${SECRETS.length}`), row('Звёзды арены', `${s.stars || 0} / 5`)])}
       ${sec('Снаряжение', eq.length ? eq : [row('—', 'ничего не надето')])}
       ${sec('Навыки', [`<p class="hint">${learned}</p>`])}
@@ -368,12 +368,19 @@ function itemCard(it, actions = '') {
     ${!canEquip(it) ? `<p class="bad">${cantWhy(it)}</p>` : cmp(it)}
     <div class="acts">${actions}</div></div>`;
 }
+// сравнение с надетым: считаем героя целиком, с бонусами и той, и другой вещи
 function cmp(it) {
-  const cur = H.s.equip[it.slot];
-  if (!cur || cur === it) return '';
-  const d = itemPower(it) - itemPower(cur);
-  if (Math.abs(d) < 0.5) return '<p class="cmp">Как надетый предмет</p>';
-  return `<p class="cmp ${d > 0 ? 'good' : 'bad'}">${d > 0 ? '▲' : '▼'} ${Math.abs(d).toFixed(1)} к надетому</p>`;
+  const s = H.s, cur = s.equip[it.slot];
+  if (cur === it) return '';
+  const a = stats(), b = stats({ ...s, equip: { ...s.equip, [it.slot]: it } });
+  const line = (name, k) => {
+    if (!Number.isFinite(k) || Math.abs(k - 1) < 0.005) return '';
+    const up = k > 1, r = up ? k : 1 / k;
+    const v = r >= 3 ? `в ${r >= 10 ? num(Math.round(r)) : r.toFixed(1).replace('.', ',')} раз${r >= 10 ? '' : 'а'}` : `${up ? '+' : '−'}${Math.round(Math.abs(k - 1) * 100)}%`;
+    return `<p class="cmp ${up ? 'good' : 'bad'}">${up ? '▲' : '▼'} ${name}: ${r >= 3 ? (up ? 'больше ' : 'меньше ') : ''}${v}</p>`;
+  };
+  const out = line('Урон', offence(b) / offence(a)) + line('Живучесть', defence(b) / defence(a));
+  return out || '<p class="cmp">По силе как надетый предмет</p>';
 }
 const cell = (it, attrs) => it
   ? `<button class="cell r${it.rarity} ${it.dur <= 0 ? 'broken' : ''}" ${attrs}><img src="${itemIcon(it)}" alt="${esc(it.name)}"></button>`

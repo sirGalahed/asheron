@@ -300,7 +300,7 @@ export function castSkill(g, id, ss, def) {
       const targets = [t, ...g.enemies.filter((e) => e !== t && e.hp > 0 && ell(e, hx, hy) < ss.range)].slice(0, 1 + (ss.extra || 0));
       targets.forEach((e) => {
         g.beamFx(hero.x, g.hy - 120, e.x, e.y - 100, 0xc0303a);
-        const r = g.roll(ss.mult, ss); g.hitEnemy(e, r.d, { crit: r.crit }); g.healHero(r.d * ss.leech);
+        const r = g.roll(ss.mult, ss); g.hitEnemy(e, r.d, { crit: r.crit }); g.leechHero(r.d, ss.leech, e);
       });
       return true;
     }

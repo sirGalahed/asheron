@@ -1316,7 +1316,7 @@ export class GameScene extends Phaser.Scene {
     const s = H.s;
     this.potionCd.hp -= dt; this.potionCd.mana -= dt;
     const k = 1 + st.potion;
-    if (s.hp < st.maxHp * 0.35 && s.potions.hp > 0 && this.potionCd.hp <= 0) {
+    if (s.hp < st.maxHp * 0.35 && s.potions.hp > 0 && this.potionCd.hp <= 0 && (!this.arena?.on || this.arena.pots-- > 0)) {
       s.potions.hp--; this.potionCd.hp = 4; this.healHero(st.maxHp * 0.45 * k);
       this.floatText(this.hero.x - 30, this.hy - 250, '+ зелье лечения', '#ff7a6a');
     }
@@ -1326,6 +1326,8 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
+  // вампиризм. На арене — по доле снятого у соперника здоровья: иначе любой удар лечил героя полностью
+  leechHero(dmg, k, e) { this.healHero(e?.def.arena ? stats().maxHp * Math.min(1, dmg / e.maxHp) * k * 2 : dmg * k); }
   healHero(v) {
     const st = stats(), over = H.s.hp + v - st.maxHp;
     H.s.hp = Math.min(st.maxHp, H.s.hp + v);
@@ -1462,6 +1464,7 @@ export class GameScene extends Phaser.Scene {
     if (e.hp <= 0) return;
     if (e.net) { this.arena.hitNet(e, Math.max(1, Math.round(dmg))); return; }
     dmg = Math.max(1, Math.round(dmg * (1 + (e.vuln || 0))));
+    if (e.def.arena) { dmg = this.arena.guardHit(e, dmg); if (o.stun) o = { ...o, stun: this.arena.guardStun(e, o.stun) }; }
     e.hp -= dmg;
     if (!o.quiet) e.rig.flash(o.freeze ? 0x9fe0ff : 0xffffff);
     if (o.crit && Math.random() < 0.35) heroVoice('joy', H.s.cls);
@@ -1474,7 +1477,7 @@ export class GameScene extends Phaser.Scene {
     const leech = (o.leech || 0) + st.leech + this.stk.mod('leech');
     if (!o.quiet) this.stk.add('hit');
     if (o.crit) this.stk.add('crit');
-    if (leech) this.healHero(dmg * leech);
+    if (leech) this.leechHero(dmg, leech, e);
     this.floatText(e.x + rnd(-20, 20), e.y - 200 * e.def.scale - 20, o.crit ? `${num(dmg)}!` : num(dmg), o.crit ? '#ffd23a' : '#fff4e0', o.crit ? 34 : o.quiet ? 18 : 24);
     if (!o.quiet) { this.sparks(e.x, e.y - 100 * e.def.scale, o.crit ? 0xffd23a : 0xffffff, e.y); sfx.hit(o.crit); }
     this.drawBar(e);
@@ -1610,7 +1613,7 @@ export class GameScene extends Phaser.Scene {
       if (e.net) { this.arena.netFoe(e, dt); this.drawBar(e); continue; }
       e.dots = e.dots.filter((d) => {
         d.t -= dt; d.acc = (d.acc || 0) + d.dps * dt;
-        if (d.acc >= 1) { const n = Math.floor(d.acc); d.acc -= n; e.hp -= n; this.floatText(e.x, e.y - 180 * e.def.scale, num(n), d.col, 18); this.drawBar(e); if (e.hp <= 0) this.killEnemy(e); }
+        if (d.acc >= 1) { let n = Math.floor(d.acc); d.acc -= n; if (e.def.arena) n = this.arena.guardHit(e, n); e.hp -= n; this.floatText(e.x, e.y - 180 * e.def.scale, num(n), d.col, 18); this.drawBar(e); if (e.hp <= 0) this.killEnemy(e); }
         return d.t > 0;
       });
       if (e.hp <= 0) continue;
@@ -1630,6 +1633,7 @@ export class GameScene extends Phaser.Scene {
         }
         continue;
       }
+      if (e.def.arena) this.arena.tickGuard(e, dt);
       if (e.stun > 0) { e.stun -= dt; e.rig.update(dt, 0); place(); this.drawBar(e); continue; }
       // цель — ближайший из героя и прислужников
       let tgt = { x: hero.x, y: this.hy, hero: true };

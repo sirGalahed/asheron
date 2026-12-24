@@ -10,6 +10,8 @@ import { NET, arenaSend, player } from './net.js';
 import { H, bus, stats, skillStats, rnd, pick, save } from './state.js';
 
 const MID = Math.round((LANE_TOP + LANE_BOT) / 2);
+const POTS = 2; // зелий лечения за бой — поровну герою и боту
+const BOT_HIT = 0.026, BOT_STAR = 0.13; // удар бота в долях здоровья героя и прибавка за звезду
 const HITS = 22; // сколько средних ударов выдерживает каждый боец
 const BOARD_KEY = 'asheron-arena-board';
 // как умения класса выглядят у бота
@@ -65,6 +67,28 @@ export class Arena {
   spot() { return Math.max(...AREAS.map((A) => A.x0 + A.len)) + 20000; }
 
   // ---------- начало боя ----------
+  // ---------- равные условия с ботом ----------
+  // стойкость: за секунду бот теряет не больше своей доли здоровья, лишний урон почти гаснет —
+  // бой решает умение, а не один удар в триллион
+  guardHit(e, dmg) {
+    if (this.mode !== 'bot' || !e.rate) return dmg;
+    const full = Math.min(dmg, Math.max(0, e.pool)); e.pool -= full;
+    return Math.max(1, Math.round(full + (dmg - full) * 0.05 * Math.min(1, e.rate / Math.max(1, dmg - full))));
+  }
+  // оглушение короче, и после него — передышка
+  guardStun(e, t) { if (this.mode !== 'bot') return t; if (e.stunCd > 0) return 0; e.stunCd = 4; return Math.min(t, 0.8); }
+  tickGuard(e, dt) {
+    if (this.mode !== 'bot' || !e.rate) return;
+    e.pool = Math.min(e.rate, e.pool + e.rate * dt); e.stunCd = Math.max(0, (e.stunCd || 0) - dt);
+    if (e.stun > 0.8) e.stun = 0.8; // заморозка и прочее, что оглушает в обход удара
+    if (e.slow > 0.4) e.slow = 0.4;
+    // у бота столько же зелий, сколько можно выпить герою
+    e.potT = Math.max(0, (e.potT || 0) - dt);
+    if (e.pots > 0 && e.potT <= 0 && e.hp < e.maxHp * 0.35) {
+      e.pots--; e.potT = 6; e.hp = Math.min(e.maxHp, e.hp + e.maxHp * 0.25);
+      this.g.floatText(e.x, e.y - 280, '+ зелье лечения', '#ff7a6a');
+    }
+  }
   begin(mode, foe, bi, side) {
     const g = this.g, s = H.s, st = stats();
     this.cd(null);
@@ -74,6 +98,7 @@ export class Arena {
     // средний удар героя: от него считаются «очки здоровья» обоих бойцов на арене
     let sum = 0; for (let i = 0; i < 24; i++) sum += g.roll(1).d;
     this.hitBase = Math.max(1, sum / 24) * HITS;
+    this.pots = mode === 'bot' ? POTS : 99;
     this.on = true; this.mode = mode; this.ret = ret; this.cx = cx; this.done = false; this.sendT = 0; this.t = 0;
     g.goTo(cx + (side ? 340 : -340), MID);
     s.x = ret.x; s.y = ret.y; // в сохранении герой остаётся у камня
@@ -96,14 +121,15 @@ export class Arena {
     const def = { name: `${name} · ур. ${lvl}`, hp: 1, dmg: 1, speed: 190, range: ranged ? 520 : 150, atkCd: ranged ? 1.25 : 1.0, xp: 0, scale: 1.31, champ: true, arena: true, ranged: ranged ? (c === 'sorceress' ? 0x9fd8ff : c === 'necromancer' ? 0xa8ff9a : 0xffe0a0) : 0 };
     const armorK = (100 + st.armor * 4) / 100;
     // сила бота — его настоящие характеристики против характеристик героя (корень смягчает разрыв)
-    const ratio = (f) => Phaser.Math.Clamp(Math.sqrt(f(bst) / Math.max(1, f(st))), 1, 2.2 + 0.25 * (s.stars || 0));
+    const ratio = (f) => Phaser.Math.Clamp(Math.sqrt(f(bst) / Math.max(1, f(st))), 1, 1.5);
+    const S = s.stars || 0;
     const atkK = bot ? ratio(offence) : 1, defK = bot ? ratio(defence) : 1;
     this.bot = bot;
     this.botGear = botGear;
     const e = {
       type: 'arena', def, rig, lvl, x: fx, y: MID, cls: c,
       hp: mode === 'bot' ? this.hitBase * defK : 1000, maxHp: mode === 'bot' ? this.hitBase * defK : 1000,
-      dmg: st.maxHp * 0.075 * armorK * atkK,
+      dmg: st.maxHp * (mode === 'bot' ? BOT_HIT * (1 + BOT_STAR * S) : 0.075) * armorK * atkK,
       cd: 1.2, stun: 0, slow: 0, slowT: 0, dots: [], vuln: 0, vulnT: 0, weak: 0, attacking: 0, spacing: 0, laneOff: 0,
       bar: g.add.graphics().setDepth(4500), net: mode === 'pvp',
     };
@@ -112,7 +138,8 @@ export class Arena {
       e.skills = bot.bar.map((id) => { const d = CLASSES[c].skills[id], ss = skillStats(id, bot); return { id, name: d.name, act: BOT_ACT[d.type] || 'bolt', color: d.color, k: Math.min(2, 1 + (skillPower(id, bot) - 1) * 0.35), cd: Phaser.Math.Clamp(ss.cd, 2.5, 14), left: 0 }; });
       e.crit = bst.crit; e.leech = bst.leech; e.cdr = bst.cdr; e.cap = st.maxHp * 0.45 * armorK;
       def.speed = Math.round(190 * Math.min(1.5, bst.speed));
-      e.skT = 2.5;
+      e.skT = 1.2; e.cd = 0.5; e.pots = POTS;
+      e.rate = e.maxHp / (9 + 1.5 * S); e.pool = e.rate; // самый короткий бой: 9 с без звёзд, около 16 с при пяти
     } else { e.tx = fx; e.ty = MID; e.fhp = 1; }
     this.foe = e;
     g.enemies.push(e);
