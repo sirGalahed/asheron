@@ -5,12 +5,12 @@ import Phaser from 'phaser';
 import { LANE_TOP, LANE_BOT, VIEW_H, BIOMES, CAMP, AREAS, depthScale } from './world.js';
 import { CLASSES } from './classes.js';
 import { makeBot, offence, defence, skillPower } from './bot.js';
+import { randomName } from './names.js';
 import { NET, arenaSend, player } from './net.js';
 import { H, bus, stats, skillStats, rnd, pick, save } from './state.js';
 
 const MID = Math.round((LANE_TOP + LANE_BOT) / 2);
 const HITS = 22; // сколько средних ударов выдерживает каждый боец
-const BOT_NAMES = ['Ворон', 'Ирга', 'Беляна', 'Грим', 'Святогор', 'Мирава', 'Хорт', 'Ждана', 'Остромир', 'Рогнеда', 'Тур', 'Велеса', 'Брячислав', 'Ольха', 'Яробор', 'Милана'];
 const BOARD_KEY = 'asheron-arena-board';
 // как умения класса выглядят у бота
 const BOT_ACT = { proj: 'bolt', chain: 'bolt', drain: 'bolt', curse: 'bolt', nova: 'nova', spin: 'nova', aura: 'nova', zone: 'meteor', meteor: 'meteor', smite: 'meteor', corpse: 'meteor', wave: 'wave', dash: 'leap', zeal: 'leap', melee: 'heavy', heal: 'heal', shield: 'heal', buff: 'rage', summon: 'rage',
@@ -84,7 +84,7 @@ export class Arena {
     const c = mode === 'bot' ? pick(Object.keys(CLASSES).filter((k) => g.textures.exists(`herosp_${k}`))) : (CLASSES[foe?.c] ? foe.c : 'barbarian');
     const lvl = mode === 'bot' ? s.level + 10 + Math.floor(Math.random() * 11) : // бот на 10–20 уровней выше
       Math.max(1, foe?.l | 0);
-    const name = mode === 'bot' ? pick(BOT_NAMES) : (foe?.n || 'Странник');
+    const name = mode === 'bot' ? randomName(c, 1) : (foe?.n || 'Странник');
     const fx = cx + (side ? -340 : 340);
     const bot = mode === 'bot' ? makeBot(c, lvl) : null, bst = bot && stats(bot), botGear = bot ? Object.values(bot.equip) : [];
     const botR = botGear.length ? Math.min(...botGear.map((it) => it.rarity)) : 0;
