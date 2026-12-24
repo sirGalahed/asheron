@@ -197,12 +197,19 @@ export function rollRarity(bonus = 0) {
 }
 
 // cls — класс героя (чтобы падало подходящее оружие)
-// Сила вещей растёт со сложностью так же, как враги: ×64 за ступень (урон оружия и броня).
-// Поэтому даже белые вещи торговца на «Ад V» годятся для «Ад V».
+// Сила вещей растёт со сложностью медленнее врагов (у тех ×64 за ступень), и отставание копится.
 let lootDiff = 0;
 export const setLootDiff = (d) => (lootDiff = d || 0);
-// вдвое слабее роста монстров, чтобы на высоких сложностях оставалось ощущение трудного пути
-export const DIFF_POWER = (df) => (df > 0 ? Math.pow(64, df) * 0.5 : 1);
+// отставание: каждая ступень ещё в 2^(1/3) ≈ 1,26 раза; к «Аду II» (df = 3) вещи вдвое слабее, чем по старой формуле
+export const DIFF_LAG = (df) => Math.pow(2, -df / 3);
+export const DIFF_POWER = (df) => (df > 0 ? Math.pow(64, df) * 0.5 * DIFF_LAG(df) : 1);
+// вещи старых сохранений — к новой силе
+export function rescaleOld(it) {
+  if (!it?.df) return;
+  const k = DIFF_LAG(it.df);
+  if (it.slot === 'weapon') { it.min = Math.max(1, Math.round(it.min * k)); it.max = Math.max(it.min + 1, Math.round(it.max * k)); }
+  else it.armor = Math.max(1, Math.round(it.armor * k));
+}
 export function makeItem(ilvl, rarity, slot, cls) {
   const it = makeItem0(ilvl, rarity, slot, cls);
   if (lootDiff > 0) {

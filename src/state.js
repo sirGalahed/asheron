@@ -2,7 +2,7 @@ import { CLASS_BUFF, RES_CAP } from './buffs.js';
 import { applyPerks } from './perks.js';
 // Состояние героя, сохранение, характеристики.
 import { CLASSES, MAX_RANK, MAX_EXT } from './classes.js';
-import { SLOTS, makeItem, fixConch, UNIQUE_BY_ID, setUid, getUid, itemPower, setLootDiff } from './items.js';
+import { SLOTS, makeItem, fixConch, rescaleOld, UNIQUE_BY_ID, setUid, getUid, itemPower, setLootDiff } from './items.js';
 import { villageX } from './world.js';
 
 const SAVE_KEY = 'asheron-save-v2';
@@ -40,7 +40,7 @@ export function newHero(clsId) {
     equip, bag: [], potions: { hp: 3, mana: 3 },
     x: 900, y: 600,
     bosses: [], visited: [0], secrets: {}, pages: [], rumorSeen: {}, ended: false,
-    shop: [], shopAt: -1,
+    shop: [], shopAt: -1, gearV: 2,
     ...st,
   };
 }
@@ -161,6 +161,7 @@ export function addToBag(it, s = H.s) { if (s.bag.length >= BAG_SIZE) return fal
 
 // вещи старых сохранений: раковины — в свой слот; надетое не по классу снимается в сумку
 export function syncGear(s) {
+  if ((s.gearV || 1) < 2) { [...s.bag, ...(s.shop || []), ...Object.values(s.equip)].forEach(rescaleOld); s.gearV = 2; }
   s.bag.forEach(fixConch); (s.shop || []).forEach(fixConch);
   for (const sl of Object.keys(s.equip)) {
     const it = s.equip[sl]; if (!it) continue;
