@@ -2,3 +2,5 @@ node_modules/
 server/node_modules/
 *.zip
 server/arena-board.json
+.wrangler/
+.dev.vars

@@ -65,20 +65,18 @@ new ResizeObserver(onResize).observe(stage);
 
 // ---------- главное меню: герои и создание нового ----------
 const title = document.getElementById('title');
-// после героя — выбор кампании; вторая кампания подгружает свой арт (art2.js)
+// после героя — выбор кампании
 let picking = false, begun = false;
 const pickCampRef = {};
-// большая графика грузится, пока игрок в меню; адрес с отпечатком файла — браузер хранит её до следующего обновления
-function loadScript(f, tries = 3) {
-  return new Promise((ok, bad) => {
-    const sc = document.createElement('script'), v = window.ASH_VER?.[f];
-    sc.src = f + (v ? `?v=${v}` : ''); sc.onload = ok;
-    sc.onerror = () => { sc.remove(); if (tries > 1) setTimeout(() => loadScript(f, tries - 1).then(ok, bad), 1200); else bad(new Error(f)); };
-    document.head.appendChild(sc);
-  });
+// Графика — отдельные картинки: ASH_ART = ключ → адрес с отпечатком содержимого, браузер хранит их бессрочно.
+// Пока игрок в меню, тихо докачиваем общие картинки в кэш, чтобы игра стартовала сразу.
+let warmed = false;
+function warmArt() {
+  if (warmed) return; warmed = true;
+  const A = window.ASH_ART || {}, q = Object.keys(A).filter((k) => !/^(it|ico|bg|near|ravine|vbg)_/.test(k)).map((k) => A[k]);
+  const next = () => { const u = q.shift(); if (!u || begun) return; fetch(u, { priority: 'low' }).then((r) => r.blob()).catch(() => {}).then(next); };
+  for (let i = 0; i < 6; i++) next();
 }
-let artP = null;
-const loadArt = () => (artP ||= loadScript('art.js').catch((e) => { artP = null; throw e; }));
 // кампании в работе видны только с ?dev в адресе
 const DEV = /[?&]dev\b/.test(location.search);
 const pickCamp = (fresh) => showCampaigns(title, H.s, CAMPAIGNS.filter((c) => !c.wip || DEV), Object.assign(pickCampRef, {
@@ -112,11 +110,8 @@ const pickCamp = (fresh) => showCampaigns(title, H.s, CAMPAIGNS.filter((c) => !c
     const first = useCampaign(H.s, n, SEG) || fresh;
     const go = () => { if (first && !noStory) storyOnReady(n); begin(); };
     showLoading();
-    // своя графика кампании (art2.js, art3.js) подгружается поверх общей
-    const key = `ASH_ART${n}`;
-    const extra = n > 1 && !window[key] ? loadScript(`art${n}.js`) : null;
-    loadArt().then(() => extra).then(() => { if (extra) Object.assign(window.ASH_ART, window[key] || {}); go(); })
-      .catch(() => { const tip = document.querySelector('#loading .ld-tip'); if (tip) tip.textContent = 'Не удалось загрузить графику. Проверьте связь и обновите страницу.'; });
+    Object.assign(window.ASH_ART, window.ASH_CAMP?.[n] || {}); // своя графика кампании — поверх общей
+    go();
   },
 }));
 function storyOnReady(n) {
@@ -130,7 +125,7 @@ showMenu(title, {
 });
 
 // графику начинаем качать, как только меню нарисовано
-requestAnimationFrame(() => setTimeout(() => loadArt().catch(() => {}), 0));
+setTimeout(warmArt, 300);
 // Музыка меню: пробуем сразу. Если браузер не даёт звук до первого нажатия — показываем заставку «Нажмите, чтобы войти».
 audioInit(); setMusic({ menu: true });
 const unlock = () => { unlockAudio(); document.getElementById('gatein')?.remove(); ['pointerup', 'keydown', 'click'].forEach((t) => removeEventListener(t, unlock, true)); };

@@ -1,0 +1,7 @@
+node_modules
+server/node_modules
+.git
+art
+src
+server/arena-board.json
+.wrangler

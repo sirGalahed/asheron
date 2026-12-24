@@ -1,7 +1,7 @@
 // Мультиплеер: все на одном сервере, видны герои рядом, общий чат и чат земли.
 // Два транспорта:
 //  1) WebSocket-сервер (server/server.js), если страница открыта с ?ws=wss://адрес
-//     или отдана самим сервером (тогда адрес берётся с той же страницы);
+//     или открыта по http(s): тогда сервер — на том же хосте, путь /ws (Render, Cloudflare, свой компьютер);
 //  2) канал room артефакта Claude — когда игра открыта как артефакт и людям дан доступ.
 // Сессия игрока (id и имя) хранится в localStorage.
 import { bus } from './state.js';
@@ -113,7 +113,7 @@ let started = false;
 export async function netStart() {
   if (started) return; started = true;
   const q = new URLSearchParams(location.search).get('ws');
-  const own = window.ASH_SERVER; // сервер, отдавший страницу, подставляет свой адрес
+  const own = !window.claude && /^http/.test(location.protocol) ? `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws` : '';
   if (q || own) return viaWs(q || own);
   try { await viaRoom(); } catch (e) { NET.mode = 'off'; }
 }
